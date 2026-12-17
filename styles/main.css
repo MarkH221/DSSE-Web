@@ -1,0 +1,123 @@
+:root {
+  --bg: #14161a;
+  --panel: #1d2026;
+  --panel2: #252932;
+  --border: #343a46;
+  --text: #e6e8ec;
+  --muted: #9aa3b2;
+  --accent: #c8a45c;
+  --accent2: #8fb3d9;
+  --danger: #d97070;
+  --ok: #78b978;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+
+.topbar, .tabs, #statusbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.brand { font-weight: 700; font-size: 18px; letter-spacing: .04em; color: var(--accent); }
+
+/* Item icon sprites: atlas is embedded in data/itemIcons.js and injected
+   as a blob URL by app.js loadIconAtlas() (82x92 cells shown at 36x40). */
+.itemIcon {
+  display: inline-block;
+  width: 36px;
+  height: 40px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background-repeat: no-repeat;
+  background-size: 1152px 1040px;
+}
+.brand span { color: var(--text); font-weight: 400; }
+.spacer { flex: 1; }
+.slotLabel { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+
+button, select, input {
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 9px;
+  font: inherit;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #1a1710; font-weight: 600; border-color: var(--accent); }
+button.danger { color: var(--danger); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+
+.tabs { padding-top: 0; }
+.tab { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+#statusbar { justify-content: space-between; color: var(--muted); font-size: 12px; }
+#dirtyFlag { color: var(--accent); font-weight: 700; }
+
+main { padding: 14px; }
+.tabpage { display: none; }
+.tabpage.active { display: block; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.card h2 { margin: 0 0 10px; font-size: 16px; color: var(--accent); }
+.card h2 small { color: var(--muted); font-weight: 400; }
+.card h3 { margin: 16px 0 8px; font-size: 13px; color: var(--accent); }
+.card h3:first-of-type { margin-top: 2px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+label { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; color: var(--muted); }
+label input, label select { color: var(--text); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.grid.equip { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field span { color: var(--muted); font-size: 12px; }
+.field input, .field select { width: 100%; }
+
+.tableWrap { overflow: auto; max-height: 58vh; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel2); color: var(--accent); z-index: 1; }
+tr:hover td { background: #232732; }
+tr.empty td { color: var(--muted); font-style: italic; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+dialog {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 18px;
+  width: min(760px, 94vw);
+  max-height: 86vh;
+}
+dialog::backdrop { background: #000a; }
+dialog h2 { margin-top: 0; color: var(--accent); }
+.dialogList { overflow: auto; max-height: 46vh; border: 1px solid var(--border); margin: 10px 0; padding: 6px; }
+.dialogList label { display: flex; width: 100%; color: var(--text); }
+pre { white-space: pre-wrap; color: var(--muted); max-height: 30vh; overflow: auto; }
+code { color: var(--accent2); }
+#toast {
+  position: fixed; right: 18px; bottom: 18px; padding: 10px 14px;
+  background: var(--panel2); border: 1px solid var(--accent); border-radius: 6px;
+  z-index: 10; max-width: 420px;
+}

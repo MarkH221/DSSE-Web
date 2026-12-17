@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DSSE-Web — Dark Souls Save Editor</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">DSSE<span>-Web</span></div>
+  <select id="platformSelect" title="Platform (auto-detected when possible)">
+    <option value="auto">Auto-detect</option>
+    <option value="ptde-pc">PtDE · PC</option>
+    <option value="x360-stfs">PtDE · Xbox 360</option>
+    <option value="ps3">PtDE · PS3 (folder)</option>
+    <option value="dsr-pc">Remastered · PC</option>
+    <option value="dsr-switch">Remastered · Switch</option>
+  </select>
+  <button id="openFileBtn">Open file…</button>
+  <button id="openFolderBtn">Open PS3 folder…</button>
+  <input type="file" id="fileInput" hidden>
+  <input type="file" id="folderInput" webkitdirectory directory hidden multiple>
+  <button id="saveBtn" class="primary">Save</button>
+  <button id="saveAsBtn">Save as…</button>
+  <button id="helpBtn">Help</button>
+  <span class="spacer"></span>
+  <label class="slotLabel">Slot
+    <select id="slotSelect"><option value="0">— no save loaded —</option></select>
+  </label>
+  <button id="copySlotBtn">Copy</button>
+  <button id="swapSlotBtn">Swap</button>
+  <button id="extractSlotBtn">Extract</button>
+  <button id="importSlotBtn">Import</button>
+</header>
+
+<div id="statusbar"><span id="status">Idle — everything runs locally in your browser. Back up your save first.</span><span id="dirtyFlag"></span></div>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="tabStats">Character</button>
+  <button class="tab" data-tab="tabEquipment">Equipment</button>
+  <button class="tab" data-tab="tabInventory">Inventory</button>
+  <button class="tab" data-tab="tabTools">Tools</button>
+  <button class="tab" data-tab="tabPlatform" id="platformTabBtn" style="display:none">Platform</button>
+</nav>
+
+<main>
+<section class="tabpage active" id="tabStats">
+  <div class="card">
+    <h2>Character</h2>
+    <h3>Attributes</h3>
+    <div class="grid stats" id="statFields"></div>
+    <div class="row">
+      <button id="maxStatsBtn">Max all stats</button>
+    </div>
+    <h3>Resources</h3>
+    <div class="grid stats" id="resourceFields"></div>
+    <div class="row">
+      <button id="maxSoulsBtn">Max souls</button>
+      <label title="Recompute soul level from attributes and class whenever they change"><input type="checkbox" id="calcLevelChk"> Auto-calculate soul level</label>
+    </div>
+    <label>New Game+ <input id="ngPlus" type="number" min="0" max="7"></label>
+    <h3>Identity</h3>
+    <label>Character name <input id="charName" maxlength="13"></label>
+    <label>Gender <select id="gender"></select></label>
+    <label>Class <select id="class"></select></label>
+    <label>Gift <select id="gift"></select></label>
+    <label>Covenant <select id="covenant"></select></label>
+    <label>Physique <input id="physique" type="number" min="0" max="255"></label>
+    <label>Hair style <select id="hairStyle"></select></label>
+    <label>Hair colour <select id="hairColor"></select></label>
+    <label>Skin brightness <input id="skin" type="number" min="0" max="255"></label>
+    <label>Indictments <input id="indictments" type="number" min="0"></label>
+    <button data-reset="character" title="Restore attributes, resources and identity to the values in the loaded save">Revert character edits</button>
+  </div>
+  <div class="card" id="bonfiresCard" style="display:none">
+    <div class="row" style="margin-top:0">
+      <h2 style="margin:0">Bonfires</h2>
+      <button id="bonfireToggle" type="button">Show</button>
+    </div>
+    <div id="bonfireBody" hidden>
+      <div id="bonfireFields"></div>
+      <button data-reset="bonfires" title="Restore bonfire states to the loaded save">Revert bonfire edits</button>
+    </div>
+  </div>
+</section>
+
+<section class="tabpage" id="tabEquipment">
+  <div class="card">
+    <h2>Equipped</h2>
+    <div id="equipFields" class="grid equip"></div>
+    <button data-reset="equipment" title="Restore equipment and attunement to the loaded save">Revert equipment edits</button>
+  </div>
+  <div class="card">
+    <h2>Attunement <small>(spells from your inventory)</small></h2>
+    <div id="attuneFields" class="grid equip"></div>
+  </div>
+</section>
+
+<section class="tabpage" id="tabInventory">
+  <div class="card toolbar">
+    <label>Inventory <select id="invOwner"><option value="carried">Held</option><option value="storage">Storage</option></select></label>
+    <label>Section <select id="invSection"><option>All</option></select></label>
+    <label>Search <input id="invSearch" placeholder="name or ID"><button type="button" class="clearSearch" data-target="invSearch" title="Clear search">✕</button></label>
+    <label title="Show internal / empty-hand placeholder records"><input type="checkbox" id="invShowInternal"> Show internal</label>
+    <button id="invRefreshBtn">Refresh</button>
+    <label>Batch quantity <input id="batchQty" type="number" value="99" min="0"></label>
+    <label>Batch durability <input id="batchDura" type="number" value="999" min="0"></label>
+    <button id="batchApplyBtn">Apply to selected</button>
+    <button id="deleteItemsBtn">Delete selected</button>
+    <button id="trashBtn">Trash</button>
+    <button data-reset="inventory" title="Restore quantity/durability values to the loaded save">Revert inventory edits</button>
+    <button id="addItemBtn">Add items</button>
+  </div>
+  <div class="tableWrap">
+    <table id="inventoryTable">
+      <thead><tr><th></th><th data-sort="name">Name</th><th data-sort="quantity">Qty</th><th data-sort="durability">Dura</th><th data-sort="section">Section</th><th data-sort="index">Index</th><th data-sort="id">ID</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="tabpage" id="tabTools">
+  <div class="card">
+    <h2>Safety &amp; diagnostics</h2>
+    <p>All parsing and writing happens locally. No network requests. Downloaded files are untouched originals plus your edits.</p>
+    <button id="selfTestBtn">Run crypto self-tests</button>
+    <button id="backupBtn">Download backup of loaded file(s)</button>
+    <pre id="diag"></pre>
+  </div>
+  <div class="card">
+    <h2>Slot operations</h2>
+    <p>Copy and swap operate on whole slot payloads and recompute that platform's hashes.</p>
+  </div>
+</section>
+
+<section class="tabpage" id="tabPlatform">
+  <div class="card">
+    <h2 id="platformTitle">Platform identity</h2>
+    <div id="platformFields" class="grid stats"></div>
+    <div class="row">
+      <button id="scrubPlatformBtn" class="primary">Scrub identity</button>
+    </div>
+    <p><small>Zeroing identity fields takes effect on Save (container hashes/signatures are rebuilt). The game may treat a zeroed save ID as “unclaimed”.</small></p>
+  </div>
+</section>
+</main>
+
+<dialog id="addDialog">
+  <form method="dialog">
+    <h2 id="addDialogTitle">Add items</h2>
+    <label>Section <select id="addSection"><option>All</option></select></label>
+    <label>Search <input id="addSearch"><button type="button" class="clearSearch" data-target="addSearch" title="Clear search">✕</button></label>
+    <label>Quantity <input id="addQty" type="number" value="1" min="1" max="999"></label>
+    <div class="dialogList" id="addList"></div>
+    <div class="row"><button value="cancel">Cancel</button><button id="addConfirm" value="ok" class="primary">Add checked</button></div>
+  </form>
+</dialog>
+
+<dialog id="slotDialog">
+  <form method="dialog">
+    <h2 id="slotDialogTitle">Slot operation</h2>
+    <label>Source <select id="slotSource"></select></label>
+    <label id="destLabel">Destination <select id="slotDest"></select></label>
+    <div class="row"><button value="cancel">Cancel</button><button value="ok" id="slotConfirm" class="primary">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="trashDialog">
+  <form method="dialog">
+    <h2>Recently deleted items</h2>
+    <div class="dialogList" id="trashList"></div>
+    <div class="row"><button value="cancel">Close</button><button id="trashRestore" value="ok" class="primary">Restore checked</button></div>
+  </form>
+</dialog>
+
+<dialog id="helpDialog">
+  <form method="dialog">
+    <h2>DSSE-Web</h2>
+    <p>Open a save with the platform selector, pick a character slot, edit, then press <b>Save</b> to download the modified file(s). For PS3, select the whole save folder. For Switch/PC the file is a single <code>DRAKS0005.sl2</code>.</p>
+    <p>Always close the game and keep a backup. Edited saves used online may be flagged by anti-cheat.</p>
+    <div class="row"><button value="ok" class="primary">Close</button></div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
