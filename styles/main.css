@@ -68,6 +68,8 @@ main { padding: 14px; }
 }
 .card h2 { margin: 0 0 10px; font-size: 16px; color: var(--accent); }
 .card h2 small { color: var(--muted); font-weight: 400; }
+.card h3 { margin: 16px 0 8px; font-size: 13px; color: var(--accent); }
+.card h3:first-of-type { margin-top: 2px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 label { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; color: var(--muted); }
@@ -80,7 +82,6 @@ label input, label select { color: var(--text); }
 .field input, .field select { width: 100%; }
 
 .tableWrap { overflow: auto; max-height: 58vh; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
-.dbWrap { max-height: 68vh; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
 th { position: sticky; top: 0; background: var(--panel2); color: var(--accent); z-index: 1; }

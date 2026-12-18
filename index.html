@@ -23,7 +23,6 @@
   <input type="file" id="folderInput" webkitdirectory directory hidden multiple>
   <button id="saveBtn" class="primary">Save</button>
   <button id="saveAsBtn">Save as…</button>
-  <button id="addItemBtn">Add items</button>
   <button id="helpBtn">Help</button>
   <span class="spacer"></span>
   <label class="slotLabel">Slot
@@ -41,7 +40,6 @@
   <button class="tab active" data-tab="tabStats">Character</button>
   <button class="tab" data-tab="tabEquipment">Equipment</button>
   <button class="tab" data-tab="tabInventory">Inventory</button>
-  <button class="tab" data-tab="tabDatabase">Item database</button>
   <button class="tab" data-tab="tabTools">Tools</button>
   <button class="tab" data-tab="tabPlatform" id="platformTabBtn" style="display:none">Platform</button>
 </nav>
@@ -49,22 +47,21 @@
 <main>
 <section class="tabpage active" id="tabStats">
   <div class="card">
-    <h2>Attributes</h2>
+    <h2>Character</h2>
+    <h3>Attributes</h3>
     <div class="grid stats" id="statFields"></div>
     <div class="row">
       <button id="maxStatsBtn">Max all stats</button>
-      <button id="ninetyNineBtn">Set all to 99</button>
-      <button id="maxSoulsBtn">Max souls</button>
-      <button data-apply="stats" class="primary">Apply stats</button>
+      <button data-reset="stats">Reset stats</button>
     </div>
-  </div>
-  <div class="card">
-    <h2>Resources</h2>
+    <h3>Resources</h3>
     <div class="grid stats" id="resourceFields"></div>
+    <div class="row">
+      <button id="maxSoulsBtn">Max souls</button>
+      <label title="Recompute soul level from attributes and class whenever they change"><input type="checkbox" id="calcLevelChk"> Auto-calculate soul level</label>
+    </div>
     <label>New Game+ <input id="ngPlus" type="number" min="0" max="7"></label>
-  </div>
-  <div class="card">
-    <h2>Identity</h2>
+    <h3>Identity</h3>
     <label>Character name <input id="charName" maxlength="13"></label>
     <label>Gender <select id="gender"></select></label>
     <label>Class <select id="class"></select></label>
@@ -75,12 +72,17 @@
     <label>Hair colour <select id="hairColor"></select></label>
     <label>Skin brightness <input id="skin" type="number" min="0" max="255"></label>
     <label>Indictments <input id="indictments" type="number" min="0"></label>
-    <button data-apply="appearance" class="primary">Apply appearance</button>
+    <button data-reset="appearance">Reset appearance</button>
   </div>
   <div class="card" id="bonfiresCard" style="display:none">
-    <h2>Bonfires</h2>
-    <div id="bonfireFields"></div>
-    <button data-apply="bonfires" class="primary">Apply bonfires</button>
+    <div class="row" style="margin-top:0">
+      <h2 style="margin:0">Bonfires</h2>
+      <button id="bonfireToggle" type="button">Show</button>
+    </div>
+    <div id="bonfireBody" hidden>
+      <div id="bonfireFields"></div>
+      <button data-reset="bonfires">Reset bonfires</button>
+    </div>
   </div>
 </section>
 
@@ -88,7 +90,7 @@
   <div class="card">
     <h2>Equipped</h2>
     <div id="equipFields" class="grid equip"></div>
-    <button data-apply="equipment" class="primary">Apply equipment</button>
+    <button data-reset="equipment">Reset equipment</button>
   </div>
   <div class="card">
     <h2>Attunement <small>(spells from your inventory)</small></h2>
@@ -108,36 +110,12 @@
     <button id="batchApplyBtn">Apply to selected</button>
     <button id="deleteItemsBtn">Delete selected</button>
     <button id="trashBtn">Trash</button>
-    <button data-apply="inventory" class="primary">Apply inventory</button>
+    <button data-reset="inventory">Reset inventory</button>
+    <button id="addItemBtn">Add items</button>
   </div>
   <div class="tableWrap">
     <table id="inventoryTable">
       <thead><tr><th></th><th>Name</th><th>ID</th><th>Qty</th><th>Dura</th><th>Index</th><th>Section</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
-
-<section class="tabpage" id="tabDatabase">
-  <div class="card toolbar">
-    <label>Section <select id="dbSection"><option>All</option></select></label>
-    <label>Search <input id="dbSearch" placeholder="item name / ID"></label>
-    <button id="dbRefreshBtn">Refresh</button>
-    <button id="dbSaveBtn">Download DataBase.db</button>
-  </div>
-  <div class="card toolbar">
-    <label>Name <input id="dbNewName" maxlength="50"></label>
-    <label>ID (16 hex) <input id="dbNewId" maxlength="16"></label>
-    <label>Dura <input id="dbNewDura" type="number" value="0" min="0" max="999"></label>
-    <label>Sort <input id="dbNewSort" maxlength="6" value="000000"></label>
-    <label>Section <select id="dbNewSection"></select></label>
-    <button id="dbAddBtn">Add</button>
-    <button id="dbReplaceBtn">Replace selected</button>
-    <button id="dbDeleteBtn" class="danger">Delete selected</button>
-  </div>
-  <div class="tableWrap dbWrap">
-    <table id="dbTable">
-      <thead><tr><th>Name</th><th>ID</th><th>Dura</th><th>Sort</th><th>Section</th></tr></thead>
       <tbody></tbody>
     </table>
   </div>

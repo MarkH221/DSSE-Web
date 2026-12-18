@@ -1,4 +1,6 @@
 // Dark Souls 1 bonfire IDs (NetBonfireDb record ids), shared by PtDE and DSR.
+// PtDE has 43; Remastered added a 44th in the Catacombs (1301962, verified
+// present in real DSR PC and Switch saves, absent in PtDE).
 // Source: darthdemono/save-file-analyzer games/fromsoftware/db_ds1/bonfires.json
 export const DS1_BONFIRES = [
   { id: 1001960, name: "Depths", area: "Depths" },
@@ -15,6 +17,7 @@ export const DS1_BONFIRES = [
   { id: 1211964, name: "Oolacile - Township Dungeon", area: "Oolacile" },
   { id: 1301960, name: "Catacombs 1 (necromancer)", area: "Catacombs" },
   { id: 1301961, name: "Catacombs 2 (illusory wall)", area: "Catacombs" },
+  { id: 1301962, name: "Catacombs - by Vamos (Remastered)", area: "Catacombs" },
   { id: 1311950, name: "Tomb of the Giants - Altar of the Gravelord", area: "Tomb of the Giants" },
   { id: 1311960, name: "Tomb of the Giants - 2", area: "Tomb of the Giants" },
   { id: 1311961, name: "Tomb of the Giants - 1 (patches)", area: "Tomb of the Giants" },

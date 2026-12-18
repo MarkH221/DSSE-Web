@@ -6,12 +6,11 @@
  */
 
 import { ADAPTERS, adapterById, detectAdapter } from './formats/registry.js';
-import { Character, CLASS_NAMES, GIFT_NAMES, COVENANT_NAMES, HAIR_NAMES, HAIR_COLORS } from './model/character.js';
+import { Character, CLASS_NAMES, GIFT_NAMES, COVENANT_NAMES, HAIR_NAMES, HAIR_COLORS, calculateSoulLevel } from './model/character.js';
 import { EMPTY_ID } from './model/offsets.js';
 import { BONFIRE_STATES } from '../data/bonfires.js';
 import { ITEMS, SECTIONS } from '../data/items.js';
 import { DSR_ITEMS } from '../data/dsrItemIds.js';
-import { serializeItemDb } from './db/itemdb.js';
 import { cryptoSelfTests } from './core/crypto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +20,9 @@ const state = {
   container: null,
   slotIndex: 0,
   model: null,
+  loadedModel: null,
+  loadedSlot: null,
+  loadedBody: null,
   trash: [],
   dirty: false,
   removed: [],
@@ -116,6 +118,13 @@ function refresh() {
   } catch (err) {
     toast(`Could not read slot: ${err.message}`);
     return;
+  }
+  // Snapshot the as-loaded model once per slot object; Reset buttons
+  // restore section inputs from this. Invalidated on copy/swap/import.
+  if (state.loadedSlot !== slot) {
+    state.loadedSlot = slot;
+    state.loadedModel = structuredClone(state.model);
+    state.loadedBody = slot.body.slice();
   }
   const storageOpt = $('invOwner').querySelector('option[value="storage"]');
   const hasBox = !!state.model.box && state.model.box.count > 0;
@@ -345,15 +354,6 @@ function renderInventory() {
   $('inventoryTable').querySelector('tbody').innerHTML = rows.join('');
 }
 
-function renderDatabase() {
-  const section = $('dbSection').value;
-  const q = $('dbSearch').value.trim().toLowerCase();
-  const rows = ITEMS.filter((it) => (section === 'All' || it.c === section) &&
-    (!q || it.n.toLowerCase().includes(q) || it.i.toLowerCase().includes(q))).slice(0, 4000);
-  $('dbTable').querySelector('tbody').innerHTML = rows.map((it) =>
-    `<tr><td>${escapeHtml(it.n)}</td><td>${it.i}</td><td>${it.d}</td><td>${it.s}</td><td>${escapeHtml(it.c)}</td></tr>`).join('');
-}
-
 function gather() {
   const m = state.model;
   for (const [k] of STAT_FIELDS) {
@@ -372,6 +372,10 @@ function gather() {
   a.physique = Number($('physique').value) || 0; a.skin = Number($('skin').value) || 0;
   a.indictments = Number($('indictments').value) || 0; a.ngPlus = Number($('ngPlus').value) || 0;
   m.appearance = a;
+  if ($('calcLevelChk')?.checked) {
+    const lvl = calculateSoulLevel(m.stats, a.class);
+    if (lvl != null) { m.stats.level = lvl; $('res_level').value = lvl; }
+  }
   if (Array.isArray(m.bonfires?.records)) {
     m.bonfires.records.forEach((rec, i) => {
       const el = $(`bonfire_${i}`);
@@ -418,27 +422,82 @@ function gather() {
   }
 }
 
-function apply(section) {
+// Write all current input values into the internal working copy.
+// No re-render (safe while typing) and no toast; used by auto-apply
+// on input, by save(), and by programmatic actions via apply().
+function commitBody() {
   const slot = currentSlot();
-  if (!slot || !state.model?.valid) { toast('Load a valid save slot first.'); return; }
+  if (!slot || !state.model?.valid) return false;
   gather();
-  if (state.invOwner === 'storage') {
-    slot.dirty = true;
-    state.container.markDirty?.(state.slotIndex);
-    markDirty();
-    refresh();
-    toast('Storage changes applied. Press Save to write the file.');
-    return;
-  }
-  try {
+  if (state.invOwner !== 'storage') {
     slot.character.write(state.model);
-    slot.dirty = true;
-    markDirty();
-    state.container.markDirty?.(state.slotIndex);
+  }
+  slot.dirty = true;
+  state.container.markDirty?.(state.slotIndex);
+  markDirty();
+  return true;
+}
+
+function apply(section) {
+  if (!currentSlot() || !state.model?.valid) { toast('Load a valid save slot first.'); return; }
+  try {
+    commitBody();
     refresh();
-    toast(`${section || 'Changes'} applied. Press Save to write the file.`);
+    toast(state.invOwner === 'storage'
+      ? 'Storage changes applied. Press Save to write the file.'
+      : `${section || 'Changes'} applied. Press Save to write the file.`);
   } catch (err) {
     toast(`Apply failed: ${err.message}`);
+  }
+}
+
+// Restore one section from the original loaded bytes into the internal
+// working copy, then re-render. Current input values of the other
+// sections are collected first (gather), only the reset section's slice
+// of the model is overwritten with the original values, and the model
+// is written back (minimal-write, so other sections only change by
+// their already-entered edits, exactly as any Apply would).
+function resetSection(section) {
+  const slot = currentSlot();
+  if (!slot || !state.loadedModel || !state.loadedBody || state.loadedSlot !== slot) {
+    toast('Load a valid save slot first.'); return;
+  }
+  try {
+    const cur = slot.character;
+    const origChar = new Character({
+      body: state.loadedBody.slice(), profile: cur.profile, endian: cur.endian,
+      idLittle: cur.idLittle, slotIndex: state.slotIndex, slotName: slot.name,
+      invBaseHint: cur.invBase, writeNameOnSave: cur.writeNameOnSave,
+    });
+    const orig = origChar.read();
+    gather();
+    const m = state.model;
+    if (section === 'stats') {
+      m.stats = { ...orig.stats };
+    } else if (section === 'appearance') {
+      m.name = orig.name;
+      m.appearance = structuredClone(orig.appearance);
+    } else if (section === 'bonfires') {
+      const byId = new Map((orig.bonfires?.records || []).map((r) => [r.id, r.state]));
+      for (const rec of m.bonfires?.records || []) {
+        if (byId.has(rec.id)) rec.state = byId.get(rec.id);
+      }
+    } else if (section === 'equipment') {
+      m.equipment = structuredClone(orig.equipment);
+    } else if (section === 'inventory') {
+      if (state.invOwner === 'storage') m.box = structuredClone(orig.box);
+      else m.inventory = structuredClone(orig.inventory);
+    } else {
+      return;
+    }
+    slot.character.write(m);
+    slot.dirty = true;
+    state.container.markDirty?.(state.slotIndex);
+    markDirty();
+    refresh();
+    toast(`${section} reset to loaded values.`);
+  } catch (err) {
+    toast(`Reset failed: ${err.message}`);
   }
 }
 
@@ -449,6 +508,7 @@ function downloadFiles(files) {
 async function save() {
   if (!state.container) { toast('Nothing to save.'); return; }
   try {
+    commitBody(); // flush any edit still inside the auto-apply debounce window
     const files = await state.container.serialize();
     downloadFiles(files);
     clearDirty();
@@ -521,6 +581,7 @@ async function copyOrSwap(mode) {
   rebuildSlot(b);
   populateSlots();
   markDirty();
+  state.loadedSlot = null;
   refresh();
   toast(mode === 'copy' ? 'Slot copied (in memory). Press Save.' : 'Slots swapped (in memory). Press Save.');
 }
@@ -548,6 +609,7 @@ async function importSlot() {
     slot.dirty = true;
     markDirty();
     state.container.markDirty?.(state.slotIndex);
+    state.loadedSlot = null;
     refresh();
     toast('Slot imported. Press Save.');
   };
@@ -568,7 +630,7 @@ function openAddDialog() {
       list.map((it) => {
         const id = isDsr ? String(it.id) : it.i;
         const typeAttr = isDsr ? ` data-type="${it.t}"` : '';
-        return `<label><input type="checkbox" class="addCheck" data-id="${id}"${typeAttr}> ${escapeHtml(it.n)} <small>${id}</small></label>`;
+        return `<label><input type="checkbox" class="addCheck" data-id="${id}"${typeAttr}> ${escapeHtml(it.n)}</label>`;
       }).join('');
   };
   if (!$('addSection').options.length) {
@@ -642,7 +704,6 @@ function wire() {
       document.querySelectorAll('.tabpage').forEach((p) => p.classList.remove('active'));
       btn.classList.add('active');
       $(btn.dataset.tab).classList.add('active');
-      if (btn.dataset.tab === 'tabDatabase') renderDatabase();
     });
   });
 
@@ -680,12 +741,33 @@ function wire() {
   $('trashBtn').onclick = showTrash;
   $('trashDialog').addEventListener('close', restoreTrash);
 
-  document.querySelectorAll('[data-apply]').forEach((b) => { b.onclick = () => apply(b.dataset.apply); });
+  document.querySelectorAll('[data-reset]').forEach((b) => { b.onclick = () => resetSection(b.dataset.reset); });
+  $('bonfireToggle').onclick = () => {
+    const body = $('bonfireBody');
+    body.hidden = !body.hidden;
+    $('bonfireToggle').textContent = body.hidden ? 'Show' : 'Hide';
+  };
+  // Auto-apply: edits commit to the internal working copy shortly
+  // after typing (debounced, no re-render so focus/caret are kept).
+  let autoTimer = null;
+  const autoCommit = () => {
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => { try { commitBody(); } catch (err) { console.error(err); } }, 350);
+  };
+  for (const id of ['tabStats', 'tabEquipment']) {
+    const el = $(id);
+    if (!el) continue;
+    el.addEventListener('input', autoCommit);
+    el.addEventListener('change', autoCommit);
+  }
+  $('inventoryTable').querySelector('tbody').addEventListener('input', (e) => {
+    if (e.target.classList?.contains('invQty') || e.target.classList?.contains('invDura')) autoCommit();
+  });
   $('maxStatsBtn').onclick = () => {
     STAT_FIELDS.forEach(([k]) => { const el = $(`stat_${k}`); if (el) el.value = 99; });
+    autoCommit();
   };
-  $('ninetyNineBtn').onclick = $('maxStatsBtn').onclick;
-  $('maxSoulsBtn').onclick = () => { $('res_souls').value = 999999999; };
+  $('maxSoulsBtn').onclick = () => { $('res_souls').value = 999999999; autoCommit(); };
 
   $('invRefreshBtn').onclick = renderInventory;
   $('invOwner').onchange = (e) => { state.invOwner = e.target.value; renderInventory(); };
@@ -700,6 +782,7 @@ function wire() {
       tr.querySelector('.invQty').value = q;
       tr.querySelector('.invDura').value = d;
     });
+    autoCommit();
   };
   $('deleteItemsBtn').onclick = () => {
     const rows = [...$('inventoryTable').querySelectorAll('tbody tr')].filter((tr) => tr.querySelector('.invCheck').checked);
@@ -729,50 +812,6 @@ function wire() {
     refresh();
   });
 
-  $('dbRefreshBtn').onclick = renderDatabase;
-  $('dbSection').onchange = renderDatabase;
-  $('dbSearch').oninput = renderDatabase;
-  $('dbSaveBtn').onclick = () => download('DataBase.db', serializeItemDb(SECTIONS, ITEMS));
-  $('dbTable').addEventListener('click', (e) => {
-    const tr = e.target.closest('tbody tr');
-    if (!tr) return;
-    const it = ITEMS.find((x) => x.i === tr.children[1].textContent);
-    if (!it) return;
-    state.dbSelected = it;
-    document.querySelectorAll('#dbTable tbody tr').forEach((r) => r.style.background = '');
-    tr.style.background = '#333a48';
-    $('dbNewName').value = it.n; $('dbNewId').value = it.i;
-    $('dbNewDura').value = it.d; $('dbNewSort').value = it.s;
-    $('dbNewSection').value = it.c;
-  });
-  $('dbAddBtn').onclick = () => {
-    const id = $('dbNewId').value.trim().toUpperCase();
-    if (!/^[0-9A-F]{16}$/.test(id)) { toast('Item ID must be exactly 16 hex digits.'); return; }
-    if (ITEMS.some((x) => x.i === id)) { toast('That ID already exists.'); return; }
-    ITEMS.push({ i: id, n: $('dbNewName').value || 'Unnamed', d: Number($('dbNewDura').value) || 0,
-      s: ($('dbNewSort').value || '000000').padEnd(6, '0').slice(0, 6), c: $('dbNewSection').value });
-    renderDatabase();
-    toast('Item added to the in-memory database. Download DataBase.db to keep it.');
-  };
-  $('dbReplaceBtn').onclick = () => {
-    if (!state.dbSelected) { toast('Select a database row first.'); return; }
-    const it = state.dbSelected;
-    it.n = $('dbNewName').value || it.n;
-    it.d = Number($('dbNewDura').value) || 0;
-    it.s = ($('dbNewSort').value || it.s).padEnd(6, '0').slice(0, 6);
-    it.c = $('dbNewSection').value;
-    renderDatabase();
-    toast('Item replaced in the in-memory database.');
-  };
-  $('dbDeleteBtn').onclick = () => {
-    if (!state.dbSelected) { toast('Select a database row first.'); return; }
-    const idx = ITEMS.indexOf(state.dbSelected);
-    if (idx >= 0) ITEMS.splice(idx, 1);
-    state.dbSelected = null;
-    renderDatabase();
-    toast('Item deleted from the in-memory database.');
-  };
-
   $('backupBtn').onclick = () => {
     if (!state.input?.files) { toast('No files loaded.'); return; }
     state.input.files.forEach((f, i) => setTimeout(() => download(`backup-${f.name}`, f.bytes), i * 200));
@@ -784,10 +823,6 @@ function wire() {
 }
 
 function init() {
-  const sectionOptions = SECTIONS.map((s) => `<option>${escapeHtml(s)}</option>`).join('');
-  $('dbSection').innerHTML = '<option>All</option>' + sectionOptions;
-  $('dbNewSection').innerHTML = sectionOptions;
-  renderDatabase();
   wire();
   status('Idle — everything runs locally in your browser. Back up your save first.');
 }

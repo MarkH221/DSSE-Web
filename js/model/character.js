@@ -43,6 +43,34 @@ function extraSection(id) {
 const STAT_KEYS = ['vitality', 'attunement', 'endurance', 'strength', 'dexterity', 'resistance', 'intelligence', 'faith'];
 
 export const CLASS_NAMES = ['Warrior', 'Knight', 'Wanderer', 'Thief', 'Bandit', 'Hunter', 'Sorcerer', 'Pyromancer', 'Cleric', 'Deprived'];
+// Starting attributes per class, in STAT_KEYS order, plus starting soul
+// level. Verified against real saves: Warrior at Vit40/Att10/End40/Str40/
+// Dex18/Res11/Int9/Fai9 -> 95, and Knight at all-99 -> 711.
+export const CLASS_BASE_STATS = [
+  { stats: [11, 8, 12, 13, 13, 11, 9, 9], level: 4 },   // Warrior
+  { stats: [14, 10, 10, 11, 11, 10, 9, 11], level: 5 }, // Knight
+  { stats: [10, 11, 10, 10, 14, 12, 11, 8], level: 3 }, // Wanderer
+  { stats: [9, 11, 9, 9, 15, 10, 12, 11], level: 5 },   // Thief
+  { stats: [12, 8, 14, 14, 9, 11, 8, 10], level: 4 },   // Bandit
+  { stats: [11, 9, 11, 12, 14, 11, 9, 9], level: 4 },   // Hunter
+  { stats: [8, 15, 8, 9, 11, 8, 15, 8], level: 3 },     // Sorcerer
+  { stats: [10, 12, 11, 12, 9, 12, 10, 8], level: 1 },  // Pyromancer
+  { stats: [11, 11, 9, 12, 8, 11, 8, 14], level: 2 },   // Cleric
+  { stats: [11, 11, 11, 11, 11, 11, 11, 11], level: 6 }, // Deprived
+];
+
+// Soul level = class starting level + attribute points invested above
+// the class base (per-attribute, clamped at the base). Returns null
+// for an unknown class so callers can leave the stored level alone.
+export function calculateSoulLevel(stats, classIdx) {
+  const base = CLASS_BASE_STATS[classIdx];
+  if (!base || !stats) return null;
+  let level = base.level;
+  STAT_KEYS.forEach((k, i) => {
+    level += Math.max(0, (Number(stats[k]) || 0) - base.stats[i]);
+  });
+  return Math.max(1, level);
+}
 // Order used by the original editor's designer (verified: index 8 = Old Witch's Ring).
 export const GIFT_NAMES = ['None', 'Divine Blessing', 'Black Firebombs', 'Twin Humanities', 'Binoculars', 'Pendant', 'Master Key', "Tiny Being's Ring", "Old Witch's Ring"];
 export const COVENANT_NAMES = ['None', 'Way of White', 'Princess\'s Guard', 'Warrior of Sunlight', 'Darkwraith', 'Path of the Dragon', 'Gravelord Servant', 'Forest Hunter', 'Darkmoon Blade', 'Chaos Servant'];
