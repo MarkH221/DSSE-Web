@@ -472,9 +472,8 @@ function resetSection(section) {
     const orig = origChar.read();
     gather();
     const m = state.model;
-    if (section === 'stats') {
+    if (section === 'character') {
       m.stats = { ...orig.stats };
-    } else if (section === 'appearance') {
       m.name = orig.name;
       m.appearance = structuredClone(orig.appearance);
     } else if (section === 'bonfires') {
@@ -495,9 +494,9 @@ function resetSection(section) {
     state.container.markDirty?.(state.slotIndex);
     markDirty();
     refresh();
-    toast(`${section} reset to loaded values.`);
+    toast(`${section} reverted to loaded values.`);
   } catch (err) {
-    toast(`Reset failed: ${err.message}`);
+    toast(`Revert failed: ${err.message}`);
   }
 }
 

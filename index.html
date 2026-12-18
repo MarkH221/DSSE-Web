@@ -52,7 +52,6 @@
     <div class="grid stats" id="statFields"></div>
     <div class="row">
       <button id="maxStatsBtn">Max all stats</button>
-      <button data-reset="stats">Reset stats</button>
     </div>
     <h3>Resources</h3>
     <div class="grid stats" id="resourceFields"></div>
@@ -72,7 +71,7 @@
     <label>Hair colour <select id="hairColor"></select></label>
     <label>Skin brightness <input id="skin" type="number" min="0" max="255"></label>
     <label>Indictments <input id="indictments" type="number" min="0"></label>
-    <button data-reset="appearance">Reset appearance</button>
+    <button data-reset="character" title="Restore attributes, resources and identity to the values in the loaded save">Revert character edits</button>
   </div>
   <div class="card" id="bonfiresCard" style="display:none">
     <div class="row" style="margin-top:0">
@@ -81,7 +80,7 @@
     </div>
     <div id="bonfireBody" hidden>
       <div id="bonfireFields"></div>
-      <button data-reset="bonfires">Reset bonfires</button>
+      <button data-reset="bonfires" title="Restore bonfire states to the loaded save">Revert bonfire edits</button>
     </div>
   </div>
 </section>
@@ -90,7 +89,7 @@
   <div class="card">
     <h2>Equipped</h2>
     <div id="equipFields" class="grid equip"></div>
-    <button data-reset="equipment">Reset equipment</button>
+    <button data-reset="equipment" title="Restore equipment and attunement to the loaded save">Revert equipment edits</button>
   </div>
   <div class="card">
     <h2>Attunement <small>(spells from your inventory)</small></h2>
@@ -110,7 +109,7 @@
     <button id="batchApplyBtn">Apply to selected</button>
     <button id="deleteItemsBtn">Delete selected</button>
     <button id="trashBtn">Trash</button>
-    <button data-reset="inventory">Reset inventory</button>
+    <button data-reset="inventory" title="Restore quantity/durability values to the loaded save">Revert inventory edits</button>
     <button id="addItemBtn">Add items</button>
   </div>
   <div class="tableWrap">
