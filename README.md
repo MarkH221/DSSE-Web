@@ -1,7 +1,6 @@
 # DSSE-Web
 
-Browser port of Jappi88's Dark Souls save editor. **No backend, no build step, no dependencies, no uploads.** Everything runs in the browser and files are downloaded locally. Plain `http://localhost` is enough for local testing (ES modules do not load from `file://` in Chrome).
-
+Browser port of Jappi88's Dark Souls save editor.
 Save structures, slot layouts and hash routines were verified against the games' own binaries (DSR Switch, PtDE PC and PtDE Xbox 360, analysed statically) and against real saves where available.
 
 ## Run locally
@@ -25,5 +24,5 @@ Auto-detect works for most inputs; you can override it with the platform selecto
 ## Credits
 
 - Original editor: Jappi88.
-- Container handling is reimplemented in JavaScript following ISOLibRedux (Xbox 360 STFS; itself a rewrite of PureISO's Isolib) and PS3LibRedux (PS3 PFD/SFO; itself a rewrite of Jappi88's PS3FileSystem). The libraries are development-time references only — nothing is linked or loaded at runtime — and the ports are checked against their synthetic test fixtures.
-- DSR numeric item IDs: alfizari's editor tables (Apache-2.0).
+- Container handling is reimplemented in JavaScript from a rewrite of PureISO's Isolib and a rewrite of Jappi88's PS3FileSystem).
+- DSR item IDs, names and reinforcement caps: verified against the Switch game files (EquipParam/ReinforceParam params and FMG strings).
