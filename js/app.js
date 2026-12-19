@@ -6,13 +6,14 @@
  */
 
 import { ADAPTERS, adapterById, detectAdapter } from './formats/registry.js';
-import { Character, CLASS_NAMES, GIFT_NAMES, COVENANT_NAMES, HAIR_NAMES, HAIR_COLORS, calculateSoulLevel } from './model/character.js';
+import { Character, CLASS_NAMES, GIFT_NAMES, COVENANT_NAMES, HAIR_NAMES, HAIR_COLORS, calculateSoulLevel, resolveDsrItem, itemName, itemSection } from './model/character.js';
 import { EMPTY_ID } from './model/offsets.js';
 import { BONFIRE_STATES } from '../data/bonfires.js';
 import { ITEMS } from '../data/items.js';
-import { EXTRA_ITEMS } from '../data/extraItemIds.js';
 import { DSR_ITEMS } from '../data/dsrItemIds.js';
 import { DSR_PATH_WEAPONS } from '../data/dsrParamPaths.js';
+import { DSR_REINFORCE_CAPS } from '../data/dsrReinforceCaps.js';
+import { DSR_EXTRA_ITEMS } from '../data/dsrParamExtra.js';
 import { cryptoSelfTests } from './core/crypto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +31,9 @@ const state = {
   removed: [],
   invOwner: 'carried',
   showInternal: false,
+  invSort: { key: null, dir: 1 },
+  addSource: null,
+  morphTarget: null,
 };
 
 function status(text) { $('status').textContent = text; }
@@ -332,12 +336,21 @@ function writeCurrentBoxItem(it) {
 function filteredInventory() {
   const section = $('invSection').value;
   const q = $('invSearch').value.trim().toLowerCase();
-  return activeInventory().filter((it) => {
+  const list = activeInventory().filter((it) => {
     if (it.internal && !state.showInternal) return false;
     if (section !== 'All' && it.section !== section) return false;
     if (q && !it.name.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q)) return false;
     return true;
   });
+  const { key, dir } = state.invSort;
+  if (key) {
+    list.sort((a, b) => {
+      if (key === 'index') return (((a.slotIndex ?? a.index) - (b.slotIndex ?? b.index)) * dir);
+      if (key === 'quantity' || key === 'durability') return (((a[key] || 0) - (b[key] || 0)) * dir);
+      return String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir;
+    });
+  }
+  return list;
 }
 
 function renderInventory() {
@@ -352,11 +365,13 @@ function renderInventory() {
     const cls = it.id === EMPTY_ID ? ' class="empty"' : '';
     return `<tr${cls} data-index="${it.index}">` +
       `<td><input type="checkbox" class="invCheck"></td>` +
-      `<td>${escapeHtml(it.name)}</td><td>${it.id}</td>` +
+      `<td>${escapeHtml(it.name)}</td>` +
       `<td><input class="invQty" type="number" min="0" value="${it.quantity}" style="width:80px"></td>` +
       `<td><input class="invDura" type="number" min="0" value="${it.durability}" style="width:70px"></td>` +
-      `<td>${it.slotIndex ?? it.index}</td><td>${escapeHtml(it.section)}</td>` +
-      `<td><button class="renameItem" title="Rename">✎</button></td></tr>`;
+      `<td>${escapeHtml(it.section)}</td>` +
+      `<td>${it.slotIndex ?? it.index}</td>` +
+      `<td><input class="invId" value="${escapeHtml(it.id)}" style="width:150px" spellcheck="false" title="Full 16-hex item ID (type + number)"></td>` +
+      `<td><button class="morphItem" title="Change item">✎</button></td></tr>`;
   });
   $('inventoryTable').querySelector('tbody').innerHTML = rows.join('');
 }
@@ -410,11 +425,46 @@ function gather() {
     m.equipment.attunement[i].count = Number($(`att_count_${i}`).value) || 0;
   });
   const rows = $('inventoryTable').querySelectorAll('tbody tr');
+  const isDsr = state.adapter?.game === 'dsr';
+  const applyRowId = (tr, it) => {
+    const el = tr.querySelector('.invId');
+    if (!el) return;
+    const raw = el.value.trim().toUpperCase();
+    if (!/^[0-9A-F]{16}$/.test(raw) || raw === it.id) return;
+    const type = parseInt(raw.slice(0, 8), 16) >>> 0;
+    const low = parseInt(raw.slice(8), 16) >>> 0;
+    if (isDsr && ![0, 0x10000000, 0x20000000, 0x40000000].includes(type)) {
+      el.value = it.id;
+      toast('DSR item type must be 00000000, 10000000, 20000000 or 40000000.');
+      return;
+    }
+    const wasEmpty = it.id === EMPTY_ID;
+    it.id = raw;
+    if (isDsr) {
+      it.type = type;
+      it.lowId = low;
+      const info = resolveDsrItem(type, low);
+      it.name = info?.name || (itemName(raw) !== 'Unknown' ? itemName(raw) : `Item ${low}`);
+      it.section = info?.section || itemSection(raw);
+      it.internal = !!info?.internal;
+      if (wasEmpty) {
+        const slot = currentSlot();
+        const high = slot?.character?.donorHandleHigh?.(type, low) ?? 0;
+        it.handle = (((high & 0xfffff) << 12) | (it.index & 0xfff)) >>> 0;
+      }
+    } else {
+      it.name = itemName(raw);
+      it.section = itemSection(raw);
+    }
+    if (tr.children[1]) tr.children[1].textContent = it.name;
+    if (tr.children[4]) tr.children[4].textContent = it.section;
+  };
   if (state.invOwner === 'storage') {
     const inv = state.model?.box?.items || [];
     rows.forEach((tr) => {
       const it = inv[Number(tr.dataset.index)];
       if (!it) return;
+      applyRowId(tr, it);
       it.quantity = Number(tr.querySelector('.invQty').value) || 0;
       it.durability = Number(tr.querySelector('.invDura').value) || 0;
       writeCurrentBoxItem(it);
@@ -423,6 +473,7 @@ function gather() {
     rows.forEach((tr) => {
       const it = m.inventory[Number(tr.dataset.index)];
       if (!it) return;
+      applyRowId(tr, it);
       it.quantity = Number(tr.querySelector('.invQty').value) || 0;
       it.durability = Number(tr.querySelector('.invDura').value) || 0;
     });
@@ -622,42 +673,37 @@ async function importSlot() {
   input.click();
 }
 
-function openAddDialog() {
+function openAddDialog(mode, morphTarget) {
   if (!state.model?.valid) { toast('Load a valid save slot first.'); return; }
+  const morph = mode === 'morph' ? morphTarget : null;
+  state.morphTarget = morph;
   const isDsr = state.adapter?.game === 'dsr';
   let source = isDsr ? DSR_ITEMS.filter((it) => !it.internal) : ITEMS;
   if (isDsr) {
     // The DSR table lists standard-path bases only. Upgrade levels are
-    // separate IDs (base + level), expanded below with per-family caps
-    // derived from PtDE ID ranges. Alternative-path weapons
-    // (Raw/Divine/Occult/...) come from the real DSR EquipParamWeapon
-    // rows (data/dsrParamPaths.js; see research/sl15_switchdata.md).
-    const normName = (n) => n.replace(/\s*\+\s*\d+$/, '')
-      .replace(/^Ltng\.\s+/, 'Lightning ').replace(/^Div\.\s+/, 'Divine ')
-      .replace(/^Occ\.\s+/, 'Occult ').replace(/^Ench\.\s+/, 'Enchanted ')
-      .replace(/^Mag\.\s+/, 'Magic ').replace(/^Crys\.\s+/, 'Crystal ')
-      .replace(/Str\. Sword/g, 'Straight Sword').replace(/Bsmth\./g, 'Blacksmith');
-    const fam = new Map();
-    for (const it of [...ITEMS, ...EXTRA_ITEMS]) {
-      const full = String(it.i || '');
-      if (full.length !== 16) continue;
-      const t = parseInt(full.slice(0, 8), 16) >>> 0;
-      if (t !== 0 && t !== 0x10000000) continue; // weapons/shields, armour
-      const low = parseInt(full.slice(8), 16) >>> 0;
-      const name = normName(it.n);
-      const weaponish = it.c === 'Weapons' || it.c === 'Shields';
-      const cur = fam.get(name);
-      if (!cur) fam.set(name, { t, minLow: low, maxLow: low, weaponish });
-      else { cur.minLow = Math.min(cur.minLow, low); cur.maxLow = Math.max(cur.maxLow, low); cur.weaponish = cur.weaponish || weaponish; }
-    }
-    const capFor = (name) => { const f = fam.get(name); return f ? Math.min(15, f.maxLow - f.minLow) : 15; };
+    // separate IDs (base + level), expanded below with per-weapon caps
+    // from the real ReinforceParamWeapon blocks (dsrReinforceCaps.js).
+    // Alternative-path weapons (Raw/Divine/Occult/...) come from the
+    // real DSR EquipParamWeapon rows (data/dsrParamPaths.js; see
+    // research/sl15_switchdata.md).
     const seen = new Set(source.map((it) => `${it.t}:${it.id}`));
-    const bases = source.map((it) => ({ ...it, __maxUp: (it.c === 'Weapons' || it.c === 'Armor') ? capFor(it.n) : 0 }));
+    const bases = source.map((it) => ({
+      ...it,
+      __maxUp: (it.c === 'Weapons' || it.c === 'Armor')
+        ? (DSR_REINFORCE_CAPS[`${it.t}:${it.id}`] ?? (it.c === 'Armor' ? 10 : 15))
+        : 0,
+    }));
     for (const p of DSR_PATH_WEAPONS) {
       const key = `${p.t}:${p.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      bases.push({ ...p });
+      bases.push({ ...p, __maxUp: p.maxUp ?? 0 });
+    }
+    for (const p of DSR_EXTRA_ITEMS) {
+      const key = `${p.t}:${p.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      bases.push({ ...p, __maxUp: p.maxUp ?? 0 });
     }
     const expanded = [];
     for (const it of bases) {
@@ -673,14 +719,17 @@ function openAddDialog() {
   const fill = () => {
     const section = $('addSection').value;
     const q = $('addSearch').value.trim().toLowerCase();
-    const list = source.filter((it) => (section === 'All' || it.c === section) &&
+    const indexed = source.map((it, idx) => ({ it, idx })).filter(({ it }) => (section === 'All' || it.c === section) &&
       (!q || it.n.toLowerCase().includes(q) || String(it.i || it.id).toLowerCase().includes(q))).slice(0, 1500);
     const target = state.invOwner === 'storage' ? 'Storage (Bottomless Box)' : 'Held inventory';
-    $('addList').innerHTML = (isDsr ? `<p><small>Spawning into the ${target}. Handles follow the game's own formula (donor high bits, slot-index low bits).</small></p>` : '') +
-      list.map((it) => {
+    const intro = morph
+      ? `<p><small>Replace the selected ${state.invOwner === 'storage' ? 'Storage' : 'Held'} record with the chosen item (quantity kept, durability set from the new item).</small></p>`
+      : (isDsr ? `<p><small>Spawning into the ${target}. Handles follow the game's own formula (donor high bits, slot-index low bits).</small></p>` : '');
+    $('addList').innerHTML = intro +
+      indexed.map(({ it, idx }) => {
         const id = isDsr ? String(it.id) : it.i;
         const typeAttr = isDsr ? ` data-type="${it.t}"` : '';
-        return `<label><input type="checkbox" class="addCheck" data-id="${id}"${typeAttr}> ${escapeHtml(it.n)}</label>`;
+        return `<label><input type="checkbox" class="addCheck" data-id="${id}" data-srcidx="${idx}"${typeAttr}> ${escapeHtml(it.n)}</label>`;
       }).join('');
   };
   const cats = [...new Set(source.map((it) => it.c).filter(Boolean))];
@@ -689,19 +738,64 @@ function openAddDialog() {
   if (cats.includes(prevSection)) $('addSection').value = prevSection;
   $('addSearch').oninput = fill;
   $('addSection').onchange = fill;
+  $('addList').onchange = (e) => {
+    if (!morph || !e.target.classList?.contains('addCheck')) return;
+    document.querySelectorAll('#addList .addCheck').forEach((c) => { if (c !== e.target) c.checked = false; });
+  };
+  state.addSource = source;
+  $('addDialogTitle').textContent = morph ? 'Change item' : 'Add items';
+  $('addConfirm').textContent = morph ? 'Change item' : 'Add checked';
   fill();
   $('addDialog').showModal();
 }
 
 function addChecked() {
+  const morph = state.morphTarget;
+  state.morphTarget = null;
   if ($('addDialog').returnValue !== 'ok') return;
   const qty = Number($('addQty').value) || 1;
   const slot = currentSlot();
   const checks = [...$('addList').querySelectorAll('.addCheck:checked')];
+  if (morph) {
+    const entry = state.addSource?.[Number(checks[0]?.dataset.srcidx)];
+    if (!entry) { toast('No item selected.'); return; }
+    const list = morph.owner === 'storage' ? state.model.box.items : state.model.inventory;
+    const it = list?.[morph.index];
+    if (!it) { toast('Item no longer exists.'); return; }
+    if (state.adapter?.game === 'dsr') {
+      const type = entry.t >>> 0;
+      const low = entry.id >>> 0;
+      it.id = `${type.toString(16).toUpperCase().padStart(8, '0')}${low.toString(16).toUpperCase().padStart(8, '0')}`;
+      it.type = type;
+      it.lowId = low;
+      const info = resolveDsrItem(type, low);
+      it.name = info?.name || (itemName(it.id) !== 'Unknown' ? itemName(it.id) : `Item ${low}`);
+      it.section = info?.section || itemSection(it.id);
+      it.internal = !!info?.internal;
+      it.durability = slot.character.durabilityForDsr(type, low);
+      const high = slot.character.donorHandleHigh(type, low, morph.owner === 'storage');
+      it.handle = (((high & 0xfffff) << 12) | (it.index & 0xfff)) >>> 0;
+    } else {
+      it.id = entry.i;
+      it.name = entry.n;
+      it.section = entry.c;
+      if (entry.d != null) it.durability = entry.d;
+      if (entry.s) it.sort = entry.s;
+    }
+    const tr = document.querySelector(`#inventoryTable tbody tr[data-index="${morph.index}"]`);
+    if (tr) {
+      tr.querySelector('.invId').value = it.id;
+      tr.querySelector('.invDura').value = it.durability;
+    }
+    commitBody();
+    refresh();
+    toast('Item changed. Press Save to write the file.');
+    return;
+  }
   let added = 0;
   if (state.adapter?.game === 'dsr') {
     for (const c of checks) {
-      const entry = DSR_ITEMS.find((it) => it.id === Number(c.dataset.id) && it.t === Number(c.dataset.type));
+      const entry = state.addSource?.[Number(c.dataset.srcidx)];
       if (!entry || entry.internal) continue;
       const n = state.invOwner === 'storage'
         ? slot.character.addBoxItem(entry, qty)
@@ -710,7 +804,7 @@ function addChecked() {
     }
   } else {
     for (const c of checks) {
-      const dbItem = ITEMS.find((it) => it.i === c.dataset.id);
+      const dbItem = state.addSource?.[Number(c.dataset.srcidx)];
       if (dbItem && slot.character.addItem(dbItem, qty)) added++;
     }
   }
@@ -812,7 +906,7 @@ function wire() {
     el.addEventListener('change', autoCommit);
   }
   $('inventoryTable').querySelector('tbody').addEventListener('input', (e) => {
-    if (e.target.classList?.contains('invQty') || e.target.classList?.contains('invDura')) autoCommit();
+    if (e.target.classList?.contains('invQty') || e.target.classList?.contains('invDura') || e.target.classList?.contains('invId')) autoCommit();
   });
   $('maxStatsBtn').onclick = () => {
     STAT_FIELDS.forEach(([k]) => { const el = $(`stat_${k}`); if (el) el.value = 99; });
@@ -853,14 +947,22 @@ function wire() {
     toast(`${rows.length} item(s) moved to trash.`);
   };
   $('inventoryTable').addEventListener('click', (e) => {
-    if (!e.target.classList.contains('renameItem')) return;
-    const it = state.model.inventory[Number(e.target.closest('tr').dataset.index)];
-    const name = prompt('New item name (database entry will be updated):', it.name);
-    if (!name) return;
-    const db = ITEMS.find((x) => x.i === it.id);
-    if (db) db.n = name;
-    it.name = name;
-    refresh();
+    if (!e.target.classList.contains('morphItem')) return;
+    const tr = e.target.closest('tr');
+    openAddDialog('morph', { owner: state.invOwner, index: Number(tr.dataset.index) });
+  });
+  $('inventoryTable').querySelector('thead').addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (!th) return;
+    const key = th.dataset.sort;
+    if (state.invSort.key === key) state.invSort.dir *= -1;
+    else state.invSort = { key, dir: 1 };
+    document.querySelectorAll('#inventoryTable th[data-sort]').forEach((h) => {
+      const base = h.dataset.sortLabel || h.textContent.replace(/\s*[▲▼]$/, '');
+      h.dataset.sortLabel = base;
+      h.textContent = h.dataset.sort === key ? `${base} ${state.invSort.dir > 0 ? '▲' : '▼'}` : base;
+    });
+    renderInventory();
   });
 
   $('backupBtn').onclick = () => {

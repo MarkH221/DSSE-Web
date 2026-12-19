@@ -115,7 +115,7 @@
   </div>
   <div class="tableWrap">
     <table id="inventoryTable">
-      <thead><tr><th></th><th>Name</th><th>ID</th><th>Qty</th><th>Dura</th><th>Index</th><th>Section</th><th></th></tr></thead>
+      <thead><tr><th></th><th data-sort="name">Name</th><th data-sort="quantity">Qty</th><th data-sort="durability">Dura</th><th data-sort="section">Section</th><th data-sort="index">Index</th><th data-sort="id">ID</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
@@ -149,7 +149,7 @@
 
 <dialog id="addDialog">
   <form method="dialog">
-    <h2>Add items</h2>
+    <h2 id="addDialogTitle">Add items</h2>
     <label>Section <select id="addSection"><option>All</option></select></label>
     <label>Search <input id="addSearch"></label>
     <label>Quantity <input id="addQty" type="number" value="1" min="1" max="999"></label>
