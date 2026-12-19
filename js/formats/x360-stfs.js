@@ -600,6 +600,9 @@ function parsePackage(image, { requireDarkSouls = false } = {}) {
 // StfsPackage.ReadEntryData.
 function extractFile(pkg, entry) {
   if (entry.size === 0) return new Uint8Array(0);
+  if (entry.size > pkg.image.length) {
+    throw new Error(`STFS: entry "${entry.name}" claims ${entry.size} bytes, larger than the container`);
+  }
   const blocks = pkg.volume.getBlocks(entry.blockCount, entry.startingBlock);
   const out = new Uint8Array(entry.size);
   let offset = 0;

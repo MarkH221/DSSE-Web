@@ -9,8 +9,10 @@ import { ADAPTERS, adapterById, detectAdapter } from './formats/registry.js';
 import { Character, CLASS_NAMES, GIFT_NAMES, COVENANT_NAMES, HAIR_NAMES, HAIR_COLORS, calculateSoulLevel } from './model/character.js';
 import { EMPTY_ID } from './model/offsets.js';
 import { BONFIRE_STATES } from '../data/bonfires.js';
-import { ITEMS, SECTIONS } from '../data/items.js';
+import { ITEMS } from '../data/items.js';
+import { EXTRA_ITEMS } from '../data/extraItemIds.js';
 import { DSR_ITEMS } from '../data/dsrItemIds.js';
+import { DSR_PATH_WEAPONS } from '../data/dsrParamPaths.js';
 import { cryptoSelfTests } from './core/crypto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,6 +73,11 @@ function currentSlot() { return state.container?.slots[state.slotIndex]; }
 
 async function openSave(adapter, input) {
   if (!input?.files?.length) return;
+  const totalBytes = input.files.reduce((s, f) => s + (f.bytes?.length || 0), 0);
+  if (totalBytes > 256 * 1024 * 1024) {
+    toast('Those files are unexpectedly large (>256 MB) — refusing to load.');
+    return;
+  }
   if (!adapter) {
     adapter = detectAdapter(input);
     if (!adapter) { toast('Could not detect the save format — choose a platform explicitly.'); return; }
@@ -163,7 +170,7 @@ function renderPlatform() {
 }
 
 function field(label, id, value, type = 'number', extra = '') {
-  return `<div class="field"><span>${label}</span><input id="${id}" type="${type}" value="${value ?? ''}" ${extra}></div>`;
+  return `<div class="field"><span>${label}</span><input id="${id}" type="${type}" value="${escapeHtml(String(value ?? ''))}" ${extra}></div>`;
 }
 
 const STAT_FIELDS = [
@@ -618,7 +625,51 @@ async function importSlot() {
 function openAddDialog() {
   if (!state.model?.valid) { toast('Load a valid save slot first.'); return; }
   const isDsr = state.adapter?.game === 'dsr';
-  const source = isDsr ? DSR_ITEMS.filter((it) => !it.internal) : ITEMS;
+  let source = isDsr ? DSR_ITEMS.filter((it) => !it.internal) : ITEMS;
+  if (isDsr) {
+    // The DSR table lists standard-path bases only. Upgrade levels are
+    // separate IDs (base + level), expanded below with per-family caps
+    // derived from PtDE ID ranges. Alternative-path weapons
+    // (Raw/Divine/Occult/...) come from the real DSR EquipParamWeapon
+    // rows (data/dsrParamPaths.js; see research/sl15_switchdata.md).
+    const normName = (n) => n.replace(/\s*\+\s*\d+$/, '')
+      .replace(/^Ltng\.\s+/, 'Lightning ').replace(/^Div\.\s+/, 'Divine ')
+      .replace(/^Occ\.\s+/, 'Occult ').replace(/^Ench\.\s+/, 'Enchanted ')
+      .replace(/^Mag\.\s+/, 'Magic ').replace(/^Crys\.\s+/, 'Crystal ')
+      .replace(/Str\. Sword/g, 'Straight Sword').replace(/Bsmth\./g, 'Blacksmith');
+    const fam = new Map();
+    for (const it of [...ITEMS, ...EXTRA_ITEMS]) {
+      const full = String(it.i || '');
+      if (full.length !== 16) continue;
+      const t = parseInt(full.slice(0, 8), 16) >>> 0;
+      if (t !== 0 && t !== 0x10000000) continue; // weapons/shields, armour
+      const low = parseInt(full.slice(8), 16) >>> 0;
+      const name = normName(it.n);
+      const weaponish = it.c === 'Weapons' || it.c === 'Shields';
+      const cur = fam.get(name);
+      if (!cur) fam.set(name, { t, minLow: low, maxLow: low, weaponish });
+      else { cur.minLow = Math.min(cur.minLow, low); cur.maxLow = Math.max(cur.maxLow, low); cur.weaponish = cur.weaponish || weaponish; }
+    }
+    const capFor = (name) => { const f = fam.get(name); return f ? Math.min(15, f.maxLow - f.minLow) : 15; };
+    const seen = new Set(source.map((it) => `${it.t}:${it.id}`));
+    const bases = source.map((it) => ({ ...it, __maxUp: (it.c === 'Weapons' || it.c === 'Armor') ? capFor(it.n) : 0 }));
+    for (const p of DSR_PATH_WEAPONS) {
+      const key = `${p.t}:${p.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      bases.push({ ...p });
+    }
+    const expanded = [];
+    for (const it of bases) {
+      expanded.push(it);
+      const up = it.__maxUp ?? 0;
+      for (let d = 1; d <= up; d++) {
+        const key = `${it.t}:${it.id + d}`;
+        if (!seen.has(key)) { seen.add(key); expanded.push({ ...it, id: it.id + d, n: `${it.n} +${d}` }); }
+      }
+    }
+    source = expanded;
+  }
   const fill = () => {
     const section = $('addSection').value;
     const q = $('addSearch').value.trim().toLowerCase();
@@ -632,9 +683,10 @@ function openAddDialog() {
         return `<label><input type="checkbox" class="addCheck" data-id="${id}"${typeAttr}> ${escapeHtml(it.n)}</label>`;
       }).join('');
   };
-  if (!$('addSection').options.length) {
-    $('addSection').innerHTML = '<option>All</option>' + SECTIONS.map((s) => `<option>${escapeHtml(s)}</option>`).join('');
-  }
+  const cats = [...new Set(source.map((it) => it.c).filter(Boolean))];
+  const prevSection = $('addSection').value;
+  $('addSection').innerHTML = '<option>All</option>' + cats.map((s) => `<option>${escapeHtml(s)}</option>`).join('');
+  if (cats.includes(prevSection)) $('addSection').value = prevSection;
   $('addSearch').oninput = fill;
   $('addSection').onchange = fill;
   fill();
@@ -674,7 +726,7 @@ function addChecked() {
 function showTrash() {
   if (!state.removed.length) { toast('Trash is empty.'); return; }
   $('trashList').innerHTML = state.removed.map((it, i) =>
-    `<label><input type="checkbox" class="trashCheck" checked data-i="${i}"> ${escapeHtml(it.name)} [${it.id}]</label>`).join('');
+    `<label><input type="checkbox" class="trashCheck" checked data-i="${i}"> ${escapeHtml(it.name)} [${escapeHtml(it.id)}]</label>`).join('');
   $('trashDialog').showModal();
 }
 
