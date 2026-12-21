@@ -987,6 +987,9 @@ function wire() {
       it.id = EMPTY_ID; it.name = 'Empty Slot'; it.section = 'Empty';
       it.quantity = 0; it.slotIndex = it.index; it.durability = 0; it.partial = 0;
       if (state.invOwner === 'storage') writeCurrentBoxItem(it);
+      // Remove the DOM row now, or gather() would resurrect the item from
+      // the row's ID field when apply() commits.
+      tr.remove();
     }
     apply('inventory');
     toast(`${rows.length} item(s) moved to trash.`);
