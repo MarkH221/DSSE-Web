@@ -98,15 +98,15 @@ export class Character {
     this.slotIndex = slotIndex;
     this.slotName = slotName;
     this.strict = true;
-    this.anchor = findAnchor(body, profile);
+    this.anchor = findAnchor(body, profile, this.le);
     this.anchorSource = this.anchor !== -1 ? 'marker/name' : 'none';
     if (this.anchor === -1) {
-      this.anchor = findAnchorByStats(body, profile);
+      this.anchor = findAnchorByStats(body, profile, this.le);
       if (this.anchor !== -1) this.anchorSource = 'stat-scan';
     }
-    this.statBase = this.anchor === -1 ? -1 : findInventoryBase(body, profile, this.anchor);
-    if ((this.statBase < 0 || !validateInventoryBase(body, profile, this.statBase)) && invBaseHint != null) {
-      if (validateInventoryBase(body, profile, invBaseHint)) {
+    this.statBase = this.anchor === -1 ? -1 : findInventoryBase(body, profile, this.anchor, this.le);
+    if ((this.statBase < 0 || !validateInventoryBase(body, profile, this.statBase, this.le)) && invBaseHint != null) {
+      if (validateInventoryBase(body, profile, invBaseHint, this.le)) {
         this.statBase = invBaseHint;
         this.anchor = invBaseHint - profile.invBaseFromAnchor;
         this.anchorSource = 'hint';

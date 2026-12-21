@@ -791,8 +791,10 @@ export const adapter = {
 
   async open(input) {
     if (!input || !Array.isArray(input.files)) throw new TypeError('PS3 adapter: input.files must be an array');
+    // Folder uploads carry paths ("<savefolder>/PARAM.SFO" via
+    // webkitRelativePath); the PFD/SFO lookups use bare filenames.
     const files = input.files.map((file) => ({
-      name: String(file.name),
+      name: String(file.name).split(/[\\/]/).pop(),
       bytes: cloneBytes(file.bytes),
     }));
     const byName = fileLookup(files);

@@ -154,12 +154,12 @@ export function getProfile(id) {
 
 // Locate the stat anchor 'm' by content. This is deliberately strict: a
 // false positive would mean writing to the wrong part of a save.
-export function findAnchor(body, profile) {
+export function findAnchor(body, profile, le = true) {
   const a = profile.anchor;
   if (a.type === 'marker') {
     let at = findBytes(body, a.bytes, 0);
     while (at !== -1) {
-      if (validStatBlock(body, at, profile)) return at;
+      if (validStatBlock(body, at, profile, le)) return at;
       at = findBytes(body, a.bytes, at + 1);
     }
     return -1;
@@ -170,28 +170,30 @@ export function findAnchor(body, profile) {
     // name = invBase + fields.name, invBase = m + invBaseFromAnchor
     // => m = name - fields.name - invBaseFromAnchor
     const nameDelta = -profile.fields.name - profile.invBaseFromAnchor;
-    const le = true;
     for (let p = 0; p + 4 < body.length; p++) {
-      const c0 = body[p] | (body[p + 1] << 8);
+      const c0 = le ? (body[p] | (body[p + 1] << 8)) : ((body[p] << 8) | body[p + 1]);
       if (c0 < 0x20 || c0 > 0x7e) continue;
       const m = p + nameDelta;
       if (m < 0 || m + 0x200 > body.length) break;
-      if (validStatBlock(body, m, profile)) return m;
-      void le;
+      if (validStatBlock(body, m, profile, le)) return m;
     }
     return -1;
   }
   return -1;
 }
 
-function validStatBlock(body, m, profile) {
+function validStatBlock(body, m, profile, le = true) {
   if (m < 0 || m + 0x100 > body.length) return false;
   const f = profile.fields;
   const w = profile.widths;
   const read = (off, width) => {
     if (m + off + width > body.length) return null;
     let v = 0;
-    for (let i = 0; i < width; i++) v |= body[m + off + i] << (i * 8);
+    if (le) {
+      for (let i = 0; i < width; i++) v |= body[m + off + i] << (i * 8);
+    } else {
+      for (let i = 0; i < width; i++) v = (v << 8) | body[m + off + i];
+    }
     return v;
   };
   const base = profile.invBaseFromAnchor;
@@ -206,14 +208,18 @@ function validStatBlock(body, m, profile) {
 
 // Validate a candidate inventory base directly (used when the marker anchor is
 // absent, e.g. on Switch saves where the DSR marker was not found).
-export function validateInventoryBase(body, profile, invBase) {
+export function validateInventoryBase(body, profile, invBase, le = true) {
   if (!Number.isInteger(invBase) || invBase < 0) return false;
   const f = profile.fields;
   const read = (rel, width) => {
     const off = invBase + rel;
     if (off < 0 || off + width > body.length) return null;
     let v = 0;
-    for (let i = 0; i < width; i++) v |= body[off + i] << (i * 8);
+    if (le) {
+      for (let i = 0; i < width; i++) v |= body[off + i] << (i * 8);
+    } else {
+      for (let i = 0; i < width; i++) v = (v << 8) | body[off + i];
+    }
     return v >>> 0;
   };
   const level = read(f.level, profile.widths.level);
@@ -231,7 +237,7 @@ export function validateInventoryBase(body, profile, invBase) {
  * and derive m from the level field. Extra sanity checks keep false positives
  * extremely unlikely.
  */
-export function findAnchorByStats(body, profile) {
+export function findAnchorByStats(body, profile, le = true) {
   const f = profile.fields;
   const base = profile.invBaseFromAnchor;
   const levelRel = f.level + base;
@@ -239,11 +245,15 @@ export function findAnchorByStats(body, profile) {
   const read = (off, width) => {
     if (off < 0 || off + width > body.length) return null;
     let v = 0;
-    for (let i = 0; i < width; i++) v |= body[off + i] << (i * 8);
+    if (le) {
+      for (let i = 0; i < width; i++) v |= body[off + i] << (i * 8);
+    } else {
+      for (let i = 0; i < width; i++) v = (v << 8) | body[off + i];
+    }
     return v >>> 0;
   };
   for (let m = 0; m + 0x200 < body.length; m++) {
-    if (!validStatBlock(body, m, profile)) continue;
+    if (!validStatBlock(body, m, profile, le)) continue;
     const inv = m + base;
     const souls = read(inv + f.souls, 4);
     const hp = read(inv + f.hpMax, 4);
@@ -255,7 +265,7 @@ export function findAnchorByStats(body, profile) {
     let chars = 0;
     let ok = true;
     for (let p = inv + f.name; p + 1 < inv + f.name + 0x1a; p += 2) {
-      const c = body[p] | (body[p + 1] << 8);
+      const c = le ? (body[p] | (body[p + 1] << 8)) : ((body[p] << 8) | body[p + 1]);
       if (c === 0) break;
       if (c < 0x20 || c > 0x7e) { ok = false; break; }
       chars++;
@@ -283,14 +293,21 @@ export function findDsrInventoryBase(body) {
   return at + 8;
 }
 
-export function findInventoryBase(body, profile, anchor) {
+export function findInventoryBase(body, profile, anchor, le = true) {
   // The name/marker anchor and the inventory move together with the character
   // block, so the derived base is the primary source of truth. The byte-pattern
   // search is only a fallback for unusual save shapes.
   const derived = anchor + profile.invBaseFromAnchor;
   if (derived >= 0 && derived + INVENTORY_COUNT * INVENTORY_STRIDE <= body.length) return derived;
   if (profile.inventoryAnchor) {
-    const found = findBytes(body, profile.inventoryAnchor, profile.inventorySearchStart);
+    let pattern = profile.inventoryAnchor;
+    if (!le) {
+      pattern = new Uint8Array(pattern.length);
+      for (let i = 0; i < pattern.length; i += 4) {
+        for (let j = 0; j < 4 && i + j < pattern.length; j++) pattern[i + j] = profile.inventoryAnchor[i + 3 - j];
+      }
+    }
+    const found = findBytes(body, pattern, profile.inventorySearchStart);
     if (found !== -1) return found + 4;
   }
   return derived;
