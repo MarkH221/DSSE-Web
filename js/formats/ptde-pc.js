@@ -6,8 +6,8 @@
 
 import { u32, slice, clone } from '../core/bytes.js';
 import { md5 } from '../core/crypto.js';
-import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId } from './bnd4.js';
-import { Character } from '../model/character.js';
+import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId, findMirrorSlotIndex } from './bnd4.js';
+import { Character, syncBonfireStates } from '../model/character.js';
 import { getProfile } from '../model/offsets.js';
 
 const PAYLOAD_HEADER = 0x14; // 16-byte MD5 + 4-byte length
@@ -97,6 +97,19 @@ export const adapter = {
           entry.set(slot.body, PAYLOAD_HEADER);
           working = replaceEntry({ entries: parsed.entries, bytes: working }, slot.index, fixHashes(entry));
           slot.dirty = false;
+        }
+        // Sync bonfire states into the entry-10 shadow copy (see dsr-switch).
+        if (parsed.entries[10]) {
+          try {
+            const e10raw = entryBytes(parsed, 10);
+            const e10body = clone(payloadOf(e10raw));
+            const mi = findMirrorSlotIndex(slots.map((s) => s.body), e10body);
+            if (mi >= 0 && syncBonfireStates(e10body, slots[mi].body, true)) {
+              const entry = clone(e10raw);
+              entry.set(e10body, PAYLOAD_HEADER);
+              working = replaceEntry({ entries: parsed.entries, bytes: working }, 10, fixHashes(entry));
+            }
+          } catch { /* shadow sync is best-effort */ }
         }
         return [{ name: file.name, bytes: working }];
       },

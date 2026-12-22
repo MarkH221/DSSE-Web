@@ -7,8 +7,8 @@
 
 import { u32, writeU32, slice, clone, alignedSize } from '../core/bytes.js';
 import { md5, aesCbcEncrypt, aesCbcDecrypt } from '../core/crypto.js';
-import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId } from './bnd4.js';
-import { Character } from '../model/character.js';
+import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId, findMirrorSlotIndex } from './bnd4.js';
+import { Character, syncBonfireStates } from '../model/character.js';
 import { getProfile } from '../model/offsets.js';
 
 const DSR_KEY = new Uint8Array([
@@ -71,8 +71,13 @@ export const adapter = {
     const profile = getProfile('dsr');
     const menuEntry = parsed.entries[10] ? entryBytes(parsed, 10) : null;
     let occ = { flags: [], names: [] };
+    let menuIv = null;
     if (menuEntry) {
-      try { occ = occupancy(decryptEntry(menuEntry).body); } catch { /* menu slot optional */ }
+      try {
+        const dec = decryptEntry(menuEntry);
+        menuIv = dec.iv;
+        occ = occupancy(dec.body);
+      } catch { /* menu slot optional */ }
     }
     let scrubbedSaveId = false;
     const slots = [];
@@ -107,6 +112,20 @@ export const adapter = {
           entry.set(withIv, 16);
           working = replaceEntry({ entries: parsed.entries, bytes: working }, slot.index, entry);
           slot.dirty = false;
+        }
+        // Sync bonfire states into the entry-10 shadow copy (see dsr-switch).
+        if (menuEntry && menuIv) {
+          try {
+            const e10body = decryptEntry(menuEntry).body.slice(0);
+            const mi = findMirrorSlotIndex(slots.map((s) => s.body), e10body);
+            if (mi >= 0 && syncBonfireStates(e10body, slots[mi].body, true)) {
+              const withIv = encryptBody(menuIv, e10body);
+              const entry = new Uint8Array(16 + withIv.length);
+              entry.set(md5(withIv), 0);
+              entry.set(withIv, 16);
+              working = replaceEntry({ entries: parsed.entries, bytes: working }, 10, entry);
+            }
+          } catch { /* shadow sync is best-effort */ }
         }
         return [{ name: file.name, bytes: working }];
       },

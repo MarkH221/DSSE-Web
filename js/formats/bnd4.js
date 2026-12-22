@@ -59,6 +59,22 @@ export function entryBytes(container, index) {
   return slice(container.bytes, e.offset, e.offset + e.size);
 }
 
+// Entry 10 (USER_DATA010) is a near-copy of one character slot (the game's
+// system/menu shadow). Return the index of the slot body closest to the
+// entry-10 body, or -1 when nothing resembles a mirror (<25% byte diff).
+export function findMirrorSlotIndex(bodies, target) {
+  let best = -1;
+  let bestDiff = Infinity;
+  bodies.forEach((b, i) => {
+    if (!b) return;
+    const n = Math.min(b.length, target.length);
+    let d = 0;
+    for (let k = 0; k < n; k++) if (b[k] !== target[k]) d++;
+    if (d < bestDiff) { bestDiff = d; best = i; }
+  });
+  return bestDiff <= target.length * 0.25 ? best : -1;
+}
+
 // In-place replacement. Never changes container length or entry table.
 export function replaceEntry(container, index, data) {
   const e = container.entries[index];

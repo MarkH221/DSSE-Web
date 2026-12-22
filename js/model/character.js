@@ -85,6 +85,49 @@ export function itemSection(id) {
   return ITEM_BY_ID.get(id)?.c || (EXTRA_BY_ID.has(id) ? extraSection(id) : (id === EMPTY_ID ? 'Empty' : 'Unknown'));
 }
 
+// Scan a body for the NetBonfireDb run: longest run of 20-byte records with
+// known bonfire ids, valid states, no repeats (every byte alignment).
+export function scanBonfireRecords(body, le = true) {
+  const byId = new Set(DS1_BONFIRES.map((b) => b.id));
+  const validStates = new Set(Object.keys(BONFIRE_STATES).map(Number));
+  let best = null;
+  for (let start = 0; start + 20 <= body.length; start++) {
+    if (!byId.has(u32(body, start, le))) continue;
+    const records = [];
+    const seen = new Set();
+    for (let p = start; p + 20 <= body.length; p += 20) {
+      const id = u32(body, p, le);
+      const state = u32(body, p + 4, le);
+      if (!byId.has(id) || !validStates.has(state) || seen.has(id)) break;
+      seen.add(id);
+      records.push({ id, state, offset: p });
+    }
+    if (records.length >= 5 && (!best || records.length > best.length)) best = records;
+  }
+  return best;
+}
+
+// Copy bonfire states from srcBody into dstBody (matched by bonfire id).
+// Used to keep the BND4 entry-10 system copy in sync: the game appears to
+// load bonfire states from that shadow copy, so slot-only edits were being
+// overwritten on the next in-game save. Returns true if anything changed.
+export function syncBonfireStates(dstBody, srcBody, le = true) {
+  const src = scanBonfireRecords(srcBody, le);
+  const dst = scanBonfireRecords(dstBody, le);
+  if (!src || !dst) return false;
+  const dstById = new Map(dst.map((r) => [r.id, r.offset]));
+  let changed = false;
+  for (const r of src) {
+    const off = dstById.get(r.id);
+    if (off == null) continue;
+    if (u32(dstBody, off + 4, le) !== (r.state >>> 0)) {
+      writeU32(dstBody, off + 4, r.state >>> 0, le);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export class Character {
   constructor({ body, profile, endian = 'little', idLittle = true, slotIndex = 0, slotName = '', invBaseHint = null, writeNameOnSave = true }) {
     this.body = body;
@@ -175,32 +218,13 @@ export class Character {
   readBonfires() {
     const empty = { base: -1, records: [] };
     if (!this.valid) return empty;
+    const found = scanBonfireRecords(this.body, this.le);
+    if (!found) return empty;
     const byId = new Map(DS1_BONFIRES.map((b) => [b.id, b]));
-    const validStates = new Set(Object.keys(BONFIRE_STATES).map(Number));
-    let best = null;
-    for (let start = 0; start + 20 <= this.body.length; start++) {
-      if (!byId.has(u32(this.body, start, this.le))) continue;
-      const records = [];
-      const seen = new Set();
-      for (let p = start; p + 20 <= this.body.length; p += 20) {
-        const id = u32(this.body, p, this.le);
-        const state = u32(this.body, p + 4, this.le);
-        if (!byId.has(id) || !validStates.has(state) || seen.has(id)) break;
-        seen.add(id);
-        records.push({
-          index: records.length,
-          id,
-          name: byId.get(id).name,
-          area: byId.get(id).area,
-          state,
-          offset: p,
-        });
-      }
-      if (records.length >= 5 && (!best || records.length > best.records.length)) {
-        best = { base: start, records };
-      }
-    }
-    return best || empty;
+    return {
+      base: found[0].offset,
+      records: found.map((r, i) => ({ index: i, ...r, name: byId.get(r.id).name, area: byId.get(r.id).area })),
+    };
   }
 
   get valid() { return this.strict && this.anchor !== -1 && this.statBase >= 0; }
@@ -340,7 +364,11 @@ export class Character {
         durability: i32(this.body, rec + 20, this.le),
         partial: i32(this.body, rec + 24, this.le),
         offset: rec,
-        internal: id === EMPTY_ID,
+        // Empty records, the Fists bare-hand placeholder, and the empty
+        // armour-slot placeholders are internal (same rule as DSR).
+        internal: id === EMPTY_ID ||
+          (id.slice(0, 8) === '00000000' && parseInt(id.slice(8), 16) === 900000) ||
+          (id.slice(0, 8) === '10000000' && [900000, 901000, 902000, 903000].includes(parseInt(id.slice(8), 16))),
       });
     }
     return out;

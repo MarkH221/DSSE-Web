@@ -118,8 +118,8 @@ async function openSave(adapter, input) {
     if (!adapter) { toast('Could not detect the save format — choose a platform explicitly.'); return; }
   }
   try {
-    await showLoading(`Opening with ${adapter.label}…`);
-    status(`Opening with ${adapter.label}…`);
+    await showLoading('Opening save…');
+    status('Opening save…');
     state.input = input;
     state.adapter = adapter;
     state.container = await adapter.open(input);

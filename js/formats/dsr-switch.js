@@ -8,8 +8,8 @@
 
 import { slice, clone, u32 } from '../core/bytes.js';
 import { md5 } from '../core/crypto.js';
-import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId } from './bnd4.js';
-import { Character } from '../model/character.js';
+import { parseBnd4, entryBytes, replaceEntry, isBnd4, bnd4PlatformInfo, zeroBnd4SaveId, findMirrorSlotIndex } from './bnd4.js';
+import { Character, syncBonfireStates } from '../model/character.js';
 import { getProfile } from '../model/offsets.js';
 
 export const adapter = {
@@ -65,6 +65,22 @@ export const adapter = {
           entry.set(slot.body, 0x10);
           working = replaceEntry({ entries: parsed.entries, bytes: working }, slot.index, entry);
           slot.dirty = false;
+        }
+        // Keep the entry-10 shadow copy's bonfire states in sync with the
+        // slot it mirrors; the game loads bonfires from there and would
+        // otherwise overwrite slot edits on its next save.
+        if (parsed.entries[10]) {
+          const e10 = entryBytes(parsed, 10);
+          if (e10.length > 0x10) {
+            const e10body = e10.slice(0x10);
+            const mi = findMirrorSlotIndex(slots.map((s) => s.body), e10body);
+            if (mi >= 0 && syncBonfireStates(e10body, slots[mi].body, true)) {
+              const entry = new Uint8Array(e10.length);
+              entry.set(md5(e10body), 0);
+              entry.set(e10body, 0x10);
+              working = replaceEntry({ entries: parsed.entries, bytes: working }, 10, entry);
+            }
+          }
         }
         return [{ name: file.name, bytes: working }];
       },
