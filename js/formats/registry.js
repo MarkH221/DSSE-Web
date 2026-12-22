@@ -24,8 +24,10 @@ export function detectAdapter(input) {
   if (!files.length) return null;
   const first = files[0];
   const b = first.bytes;
-  const names = files.map((f) => f.name.toLowerCase());
-  if (names.includes('param.pfd') && names.includes('param.sfo')) return ps3;
+  const names = files.map((f) => String(f.name).split(/[\\/]/).pop().toLowerCase());
+  // PS3 folder: PARAM.SFO always present; PARAM.PFD only on console saves
+  // (emulator/RPCS3 saves are raw decrypted folders without a PFD).
+  if (names.includes('param.sfo') && (names.includes('param.pfd') || names.some((n) => n.endsWith('user.dat')))) return ps3;
   if (b.length > 4 && b[0] === 0x43 && b[1] === 0x4f && b[2] === 0x4e && b[3] === 0x20) return x360;
   if (isBnd4(b)) {
     try {

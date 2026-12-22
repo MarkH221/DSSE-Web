@@ -179,108 +179,139 @@ function gfMul(a, b) {
 const MUL = new Uint8Array(16);
 for (let i = 0; i < 16; i++) MUL[i] = gfMul(1, i);
 
-function expandKey(key) {
+// Precomputed GF multiplication tables for MixColumns constants.
+function mulTable(c) {
+  const t = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) t[i] = gfMul(i, c);
+  return t;
+}
+const MUL2 = mulTable(2), MUL3 = mulTable(3), MUL9 = mulTable(9);
+const MUL11 = mulTable(11), MUL13 = mulTable(13), MUL14 = mulTable(14);
+
+// T-table AES-128 core (encrypt/decrypt share the word-based rounds).
+function rotr32(x, n) {
+  return ((x >>> n) | (x << (32 - n))) >>> 0;
+}
+
+const TE0 = new Uint32Array(256), TE1 = new Uint32Array(256);
+const TE2 = new Uint32Array(256), TE3 = new Uint32Array(256);
+const TD0 = new Uint32Array(256), TD1 = new Uint32Array(256);
+const TD2 = new Uint32Array(256), TD3 = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  const s = SBOX[i];
+  TE0[i] = ((MUL2[s] << 24) | (s << 16) | (s << 8) | MUL3[s]) >>> 0;
+  TE1[i] = rotr32(TE0[i], 8);
+  TE2[i] = rotr32(TE0[i], 16);
+  TE3[i] = rotr32(TE0[i], 24);
+  const si = INV_SBOX[i];
+  TD0[i] = ((MUL14[si] << 24) | (MUL9[si] << 16) | (MUL13[si] << 8) | MUL11[si]) >>> 0;
+  TD1[i] = rotr32(TD0[i], 8);
+  TD2[i] = rotr32(TD0[i], 16);
+  TD3[i] = rotr32(TD0[i], 24);
+}
+
+function expandKeyWords(key) {
   const k = asBytes(key);
   if (k.length !== 16) throw new Error('AES-128 key must be 16 bytes');
-  const words = [];
-  for (let i = 0; i < 4; i++) words.push([k[i * 4], k[i * 4 + 1], k[i * 4 + 2], k[i * 4 + 3]]);
+  const w = new Uint32Array(44);
+  for (let i = 0; i < 4; i++) {
+    w[i] = ((k[i * 4] << 24) | (k[i * 4 + 1] << 16) | (k[i * 4 + 2] << 8) | k[i * 4 + 3]) >>> 0;
+  }
   let rcon = 1;
   for (let i = 4; i < 44; i++) {
-    const t = words[i - 1].slice();
+    let t = w[i - 1];
     if (i % 4 === 0) {
-      t.push(t.shift());
-      for (let j = 0; j < 4; j++) t[j] = SBOX[t[j]];
-      t[0] ^= rcon;
+      t = ((SBOX[(t >>> 16) & 0xff] << 24) | (SBOX[(t >>> 8) & 0xff] << 16) |
+           (SBOX[t & 0xff] << 8) | SBOX[(t >>> 24) & 0xff]) >>> 0;
+      t = (t ^ (rcon << 24)) >>> 0;
       rcon = ((rcon << 1) ^ ((rcon & 0x80) ? 0x1b : 0)) & 0xff;
     }
-    words.push(words[i - 4].map((b, j) => b ^ t[j]));
+    w[i] = (w[i - 4] ^ t) >>> 0;
   }
-  const rks = [];
-  for (let r = 0; r <= 10; r++) {
-    const rk = new Uint8Array(16);
-    for (let c = 0; c < 4; c++) rk.set(words[r * 4 + c], c * 4);
-    rks.push(rk);
-  }
-  return rks;
+  return w;
 }
 
-function addRoundKey(state, rk) {
-  for (let i = 0; i < 16; i++) state[i] ^= rk[i];
+function invMix32(x) {
+  const a0 = x >>> 24, a1 = (x >>> 16) & 0xff, a2 = (x >>> 8) & 0xff, a3 = x & 0xff;
+  return ((MUL14[a0] ^ MUL11[a1] ^ MUL13[a2] ^ MUL9[a3]) << 24 |
+          (MUL9[a0] ^ MUL14[a1] ^ MUL11[a2] ^ MUL13[a3]) << 16 |
+          (MUL13[a0] ^ MUL9[a1] ^ MUL14[a2] ^ MUL11[a3]) << 8 |
+          (MUL11[a0] ^ MUL13[a1] ^ MUL9[a2] ^ MUL14[a3])) >>> 0;
 }
 
-function subBytes(state, table) {
-  for (let i = 0; i < 16; i++) state[i] = table[state[i]];
-}
-
-function shiftRows(state, inverse = false) {
-  const old = state.slice();
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const srcCol = inverse ? (c - r + 4) % 4 : (c + r) % 4;
-      state[c * 4 + r] = old[srcCol * 4 + r];
-    }
+function makeDecryptWords(w) {
+  const dk = new Uint32Array(44);
+  for (let j = 0; j < 4; j++) {
+    dk[j] = w[40 + j];
+    dk[40 + j] = w[j];
   }
+  for (let i = 4; i < 40; i++) dk[i] = invMix32(w[i]);
+  return dk;
 }
 
-function mixColumns(state) {
-  for (let c = 0; c < 4; c++) {
-    const o = c * 4;
-    const a0 = state[o], a1 = state[o + 1], a2 = state[o + 2], a3 = state[o + 3];
-    const x = a0 ^ a1 ^ a2 ^ a3;
-    state[o] = a0 ^ x ^ gfMul(a0 ^ a1, 2);
-    state[o + 1] = a1 ^ x ^ gfMul(a1 ^ a2, 2);
-    state[o + 2] = a2 ^ x ^ gfMul(a2 ^ a3, 2);
-    state[o + 3] = a3 ^ x ^ gfMul(a3 ^ a0, 2);
-  }
+function loadBlockWords(block) {
+  if (block.length < 16) throw new Error('AES block must be 16 bytes');
+  return [
+    ((block[0] << 24) | (block[1] << 16) | (block[2] << 8) | block[3]) >>> 0,
+    ((block[4] << 24) | (block[5] << 16) | (block[6] << 8) | block[7]) >>> 0,
+    ((block[8] << 24) | (block[9] << 16) | (block[10] << 8) | block[11]) >>> 0,
+    ((block[12] << 24) | (block[13] << 16) | (block[14] << 8) | block[15]) >>> 0,
+  ];
 }
 
-function invMixColumns(state) {
-  for (let c = 0; c < 4; c++) {
-    const o = c * 4;
-    const a0 = state[o], a1 = state[o + 1], a2 = state[o + 2], a3 = state[o + 3];
-    state[o] = gfMul(a0, 14) ^ gfMul(a1, 11) ^ gfMul(a2, 13) ^ gfMul(a3, 9);
-    state[o + 1] = gfMul(a0, 9) ^ gfMul(a1, 14) ^ gfMul(a2, 11) ^ gfMul(a3, 13);
-    state[o + 2] = gfMul(a0, 13) ^ gfMul(a1, 9) ^ gfMul(a2, 14) ^ gfMul(a3, 11);
-    state[o + 3] = gfMul(a0, 11) ^ gfMul(a1, 13) ^ gfMul(a2, 9) ^ gfMul(a3, 14);
+function storeBlockWords(s0, s1, s2, s3) {
+  return new Uint8Array([
+    s0 >>> 24, (s0 >>> 16) & 0xff, (s0 >>> 8) & 0xff, s0 & 0xff,
+    s1 >>> 24, (s1 >>> 16) & 0xff, (s1 >>> 8) & 0xff, s1 & 0xff,
+    s2 >>> 24, (s2 >>> 16) & 0xff, (s2 >>> 8) & 0xff, s2 & 0xff,
+    s3 >>> 24, (s3 >>> 16) & 0xff, (s3 >>> 8) & 0xff, s3 & 0xff,
+  ]);
+}
+
+function encryptBlockWords(w, block) {
+  let [s0, s1, s2, s3] = loadBlockWords(block);
+  s0 ^= w[0]; s1 ^= w[1]; s2 ^= w[2]; s3 ^= w[3];
+  for (let r = 1; r <= 9; r++) {
+    const t0 = TE0[s0 >>> 24] ^ TE1[(s1 >>> 16) & 0xff] ^ TE2[(s2 >>> 8) & 0xff] ^ TE3[s3 & 0xff] ^ w[4 * r];
+    const t1 = TE0[s1 >>> 24] ^ TE1[(s2 >>> 16) & 0xff] ^ TE2[(s3 >>> 8) & 0xff] ^ TE3[s0 & 0xff] ^ w[4 * r + 1];
+    const t2 = TE0[s2 >>> 24] ^ TE1[(s3 >>> 16) & 0xff] ^ TE2[(s0 >>> 8) & 0xff] ^ TE3[s1 & 0xff] ^ w[4 * r + 2];
+    const t3 = TE0[s3 >>> 24] ^ TE1[(s0 >>> 16) & 0xff] ^ TE2[(s1 >>> 8) & 0xff] ^ TE3[s2 & 0xff] ^ w[4 * r + 3];
+    s0 = t0 >>> 0; s1 = t1 >>> 0; s2 = t2 >>> 0; s3 = t3 >>> 0;
   }
+  const o0 = ((SBOX[s0 >>> 24] << 24) | (SBOX[(s1 >>> 16) & 0xff] << 16) | (SBOX[(s2 >>> 8) & 0xff] << 8) | SBOX[s3 & 0xff]) ^ w[40];
+  const o1 = ((SBOX[s1 >>> 24] << 24) | (SBOX[(s2 >>> 16) & 0xff] << 16) | (SBOX[(s3 >>> 8) & 0xff] << 8) | SBOX[s0 & 0xff]) ^ w[41];
+  const o2 = ((SBOX[s2 >>> 24] << 24) | (SBOX[(s3 >>> 16) & 0xff] << 16) | (SBOX[(s0 >>> 8) & 0xff] << 8) | SBOX[s1 & 0xff]) ^ w[42];
+  const o3 = ((SBOX[s3 >>> 24] << 24) | (SBOX[(s0 >>> 16) & 0xff] << 16) | (SBOX[(s1 >>> 8) & 0xff] << 8) | SBOX[s2 & 0xff]) ^ w[43];
+  return storeBlockWords(o0 >>> 0, o1 >>> 0, o2 >>> 0, o3 >>> 0);
+}
+
+function decryptBlockWords(dk, block) {
+  let [s0, s1, s2, s3] = loadBlockWords(block);
+  s0 ^= dk[0]; s1 ^= dk[1]; s2 ^= dk[2]; s3 ^= dk[3];
+  for (let r = 9; r >= 1; r--) {
+    const t0 = TD0[s0 >>> 24] ^ TD1[(s3 >>> 16) & 0xff] ^ TD2[(s2 >>> 8) & 0xff] ^ TD3[s1 & 0xff] ^ dk[4 * r];
+    const t1 = TD0[s1 >>> 24] ^ TD1[(s0 >>> 16) & 0xff] ^ TD2[(s3 >>> 8) & 0xff] ^ TD3[s2 & 0xff] ^ dk[4 * r + 1];
+    const t2 = TD0[s2 >>> 24] ^ TD1[(s1 >>> 16) & 0xff] ^ TD2[(s0 >>> 8) & 0xff] ^ TD3[s3 & 0xff] ^ dk[4 * r + 2];
+    const t3 = TD0[s3 >>> 24] ^ TD1[(s2 >>> 16) & 0xff] ^ TD2[(s1 >>> 8) & 0xff] ^ TD3[s0 & 0xff] ^ dk[4 * r + 3];
+    s0 = t0 >>> 0; s1 = t1 >>> 0; s2 = t2 >>> 0; s3 = t3 >>> 0;
+  }
+  const o0 = ((INV_SBOX[s0 >>> 24] << 24) | (INV_SBOX[(s3 >>> 16) & 0xff] << 16) | (INV_SBOX[(s2 >>> 8) & 0xff] << 8) | INV_SBOX[s1 & 0xff]) ^ dk[40];
+  const o1 = ((INV_SBOX[s1 >>> 24] << 24) | (INV_SBOX[(s0 >>> 16) & 0xff] << 16) | (INV_SBOX[(s3 >>> 8) & 0xff] << 8) | INV_SBOX[s2 & 0xff]) ^ dk[41];
+  const o2 = ((INV_SBOX[s2 >>> 24] << 24) | (INV_SBOX[(s1 >>> 16) & 0xff] << 16) | (INV_SBOX[(s0 >>> 8) & 0xff] << 8) | INV_SBOX[s3 & 0xff]) ^ dk[42];
+  const o3 = ((INV_SBOX[s3 >>> 24] << 24) | (INV_SBOX[(s2 >>> 16) & 0xff] << 16) | (INV_SBOX[(s1 >>> 8) & 0xff] << 8) | INV_SBOX[s0 & 0xff]) ^ dk[43];
+  return storeBlockWords(o0 >>> 0, o1 >>> 0, o2 >>> 0, o3 >>> 0);
 }
 
 export function aesEcbEncryptBlock(key, block) {
-  const rks = expandKey(key);
-  const state = asBytes(block).slice(0, 16);
-  if (state.length !== 16) throw new Error('AES block must be 16 bytes');
-  addRoundKey(state, rks[0]);
-  for (let r = 1; r <= 9; r++) {
-    subBytes(state, SBOX);
-    shiftRows(state);
-    mixColumns(state);
-    addRoundKey(state, rks[r]);
-  }
-  subBytes(state, SBOX);
-  shiftRows(state);
-  addRoundKey(state, rks[10]);
-  return state;
+  return encryptBlockWords(expandKeyWords(key), asBytes(block));
 }
 
 export function aesEcbDecryptBlock(key, block) {
-  const rks = expandKey(key);
-  const state = asBytes(block).slice(0, 16);
-  if (state.length !== 16) throw new Error('AES block must be 16 bytes');
-  addRoundKey(state, rks[10]);
-  for (let r = 9; r >= 1; r--) {
-    shiftRows(state, true);
-    subBytes(state, INV_SBOX);
-    addRoundKey(state, rks[r]);
-    invMixColumns(state);
-  }
-  shiftRows(state, true);
-  subBytes(state, INV_SBOX);
-  addRoundKey(state, rks[0]);
-  return state;
+  return decryptBlockWords(makeDecryptWords(expandKeyWords(key)), asBytes(block));
 }
 
 export function aesCbcEncrypt(key, iv, data) {
-  const k = asBytes(key);
+  const w = expandKeyWords(key);
   let prev = asBytes(iv).slice(0, 16);
   const input = asBytes(data);
   if (input.length % 16) throw new Error('AES-CBC requires block-aligned input');
@@ -288,21 +319,21 @@ export function aesCbcEncrypt(key, iv, data) {
   for (let o = 0; o < input.length; o += 16) {
     const block = new Uint8Array(16);
     for (let i = 0; i < 16; i++) block[i] = input[o + i] ^ prev[i];
-    prev = aesEcbEncryptBlock(k, block);
+    prev = encryptBlockWords(w, block);
     out.set(prev, o);
   }
   return out;
 }
 
 export function aesCbcDecrypt(key, iv, data) {
-  const k = asBytes(key);
+  const dk = makeDecryptWords(expandKeyWords(key));
   let prev = asBytes(iv).slice(0, 16);
   const input = asBytes(data);
   if (input.length % 16) throw new Error('AES-CBC requires block-aligned input');
   const out = new Uint8Array(input.length);
   for (let o = 0; o < input.length; o += 16) {
     const block = input.subarray(o, o + 16);
-    const dec = aesEcbDecryptBlock(k, block);
+    const dec = decryptBlockWords(dk, block);
     for (let i = 0; i < 16; i++) out[o + i] = dec[i] ^ prev[i];
     prev = block;
   }

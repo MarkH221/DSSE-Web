@@ -175,6 +175,10 @@ export function findAnchor(body, profile, le = true) {
       if (c0 < 0x20 || c0 > 0x7e) continue;
       const m = p + nameDelta;
       if (m < 0 || m + 0x200 > body.length) break;
+      // The derived inventory must fit in the body; without this, garbage
+      // near the end of non-slot files (e.g. PS3 save-index USER.DAT
+      // variants) can false-positive the stat-block check.
+      if (m + profile.invBaseFromAnchor + INVENTORY_COUNT * INVENTORY_STRIDE > body.length) continue;
       if (validStatBlock(body, m, profile, le)) return m;
     }
     return -1;
@@ -253,6 +257,7 @@ export function findAnchorByStats(body, profile, le = true) {
     return v >>> 0;
   };
   for (let m = 0; m + 0x200 < body.length; m++) {
+    if (m + base + INVENTORY_COUNT * INVENTORY_STRIDE > body.length) continue;
     if (!validStatBlock(body, m, profile, le)) continue;
     const inv = m + base;
     const souls = read(inv + f.souls, 4);

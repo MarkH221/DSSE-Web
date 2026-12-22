@@ -95,6 +95,17 @@ async function readFiles(fileList) {
 
 function currentSlot() { return state.container?.slots[state.slotIndex]; }
 
+// Show the loading overlay and yield a frame so it actually paints
+// before the (synchronous, CPU-bound) adapter work starts.
+async function showLoading(text) {
+  $('loadingText').textContent = text;
+  $('loadingOverlay').hidden = false;
+  await new Promise((r) => setTimeout(r, 30));
+}
+function hideLoading() {
+  $('loadingOverlay').hidden = true;
+}
+
 async function openSave(adapter, input) {
   if (!input?.files?.length) return;
   const totalBytes = input.files.reduce((s, f) => s + (f.bytes?.length || 0), 0);
@@ -107,6 +118,7 @@ async function openSave(adapter, input) {
     if (!adapter) { toast('Could not detect the save format — choose a platform explicitly.'); return; }
   }
   try {
+    await showLoading(`Opening with ${adapter.label}…`);
     status(`Opening with ${adapter.label}…`);
     state.input = input;
     state.adapter = adapter;
@@ -126,6 +138,8 @@ async function openSave(adapter, input) {
     console.error(err);
     toast(`Open failed: ${err.message}`);
     status(`Open failed: ${err.message}`);
+  } finally {
+    hideLoading();
   }
 }
 
@@ -135,7 +149,8 @@ function populateSlots() {
   state.container.slots.forEach((s, i) => {
     const opt = document.createElement('option');
     opt.value = String(i);
-    opt.textContent = `${i + 1}. ${s.name || 'Slot'}${s.empty ? ' (empty)' : ''}`;
+    opt.textContent = `${i + 1}. ${s.name || 'Slot'}${s.indexFile ? ' (index — not a character)' : (s.empty ? ' (empty)' : '')}`;
+    opt.disabled = !!s.indexFile;
     sel.appendChild(opt);
   });
   sel.value = String(state.slotIndex);
@@ -614,7 +629,8 @@ async function copyOrSwap(mode) {
     slots.forEach((s, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      o.textContent = `${i + 1}. ${s.name}${s.empty ? ' (empty)' : ''}`;
+      o.textContent = `${i + 1}. ${s.name}${s.indexFile ? ' (index — not a character)' : (s.empty ? ' (empty)' : '')}`;
+      o.disabled = !!s.indexFile;
       sel.appendChild(o);
     });
   };
@@ -630,6 +646,7 @@ async function copyOrSwap(mode) {
   const a = Number($('slotSource').value);
   const b = Number($('slotDest').value);
   if (a === b) { toast('Choose two different slots.'); return; }
+  if (slots[a].indexFile || slots[b].indexFile) { toast('Index/system files cannot be copied or swapped.'); return; }
   if (mode === 'copy') {
     slots[b].body.set(slots[a].body);
     slots[b].dirty = true;
@@ -680,6 +697,7 @@ function extractSlot() {
 
 async function importSlot() {
   if (!state.container) { toast('No save loaded.'); return; }
+  if (currentSlot()?.indexFile) { toast('Index/system files cannot be overwritten.'); return; }
   const input = document.createElement('input');
   input.type = 'file';
   input.onchange = async () => {

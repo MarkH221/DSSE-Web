@@ -202,6 +202,16 @@ function toFixedBytes(value, length, what) {
   return out;
 }
 
+function containsUtf16be(bytes, text) {
+  outer: for (let i = 0; i + text.length * 2 <= bytes.length; i++) {
+    for (let j = 0; j < text.length; j++) {
+      if (bytes[i + j * 2] !== 0 || bytes[i + j * 2 + 1] !== text.charCodeAt(j)) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
 function isPfd(value) {
   return !!value && value._kind === 'ps3-pfd';
 }
@@ -800,20 +810,24 @@ export const adapter = {
     const byName = fileLookup(files);
     const sfoBytes = byName.get('PARAM.SFO');
     const pfdBytes = byName.get('PARAM.PFD');
-    if (!sfoBytes || !pfdBytes) throw new Error('PS3 save folder must contain PARAM.SFO and PARAM.PFD.');
+    // Console saves carry PARAM.PFD + encrypted entries; emulator (RPCS3)
+    // saves are raw decrypted folders, often with PARAM.SFO but no PFD.
+    if (!sfoBytes && !pfdBytes) {
+      throw new Error('PS3 save folder must contain PARAM.SFO and PARAM.PFD (console), or raw USER*.DAT files (emulator).');
+    }
 
-    const sfo = parseSfo(sfoBytes);
-    const titleId = String(sfo.titleId || sfo.directoryName || '').slice(0, 9).toUpperCase();
-    if (!VALID_TITLE_IDS.has(titleId)) {
+    const sfo = sfoBytes ? parseSfo(sfoBytes) : null;
+    const titleId = String(sfo?.titleId || sfo?.directoryName || '').slice(0, 9).toUpperCase();
+    if (sfo && !VALID_TITLE_IDS.has(titleId)) {
       throw new Error(`Unsupported PS3 save title ID: ${titleId || '(unknown)'}`);
     }
 
-    const pfd = parsePfd(pfdBytes, {
+    const pfd = pfdBytes ? parsePfd(pfdBytes, {
       secureFileId: input.secureFileId,
       consoleId: input.consoleId,
       discHashKey: input.discHashKey,
       authenticationId: input.authenticationId,
-    });
+    }) : null;
 
     const slotFiles = files
       .filter((file) => file.name.toUpperCase().endsWith('USER.DAT'))
@@ -822,7 +836,7 @@ export const adapter = {
     const slots = [];
     let anyEncrypted = false;
     for (const file of slotFiles) {
-      const entry = pfd.findEntry(file.name);
+      const entry = pfd ? pfd.findEntry(file.name) : null;
       let encrypted = false;
       if (entry && entry.fileSize <= file.bytes.length) {
         try {
@@ -854,17 +868,34 @@ export const adapter = {
         character,
         raw: cloneBytes(file.bytes),
       };
+      // Non-character files in the folder (save-index/system data, e.g.
+      // 0AUSER.DAT: character names up front, "SAVE DATA" marker, no valid
+      // character) are tagged so slot operations can never overwrite them.
+      if (!character.valid && containsUtf16be(body, 'SAVE DATA')) slot.indexFile = true;
       Object.defineProperty(slot, '_encrypted', { value: encrypted, writable: true, enumerable: false });
       Object.defineProperty(slot, '_entry', { value: entry, writable: true, enumerable: false });
       slots.push(slot);
     }
 
+    // Second pass: invalid slots whose bodies embed other characters'
+    // names are index/system files (rotated copies, e.g. 10AUSER.DAT
+    // without the SAVE DATA marker) — tag them protected too.
+    const charNames = slots
+      .filter((s) => s.character.valid)
+      .map((s) => { try { return s.character.read().name; } catch { return ''; } })
+      .filter((n) => n && n.length >= 2);
+    for (const s of slots) {
+      if (!s.character.valid && !s.indexFile && charNames.some((n) => containsUtf16be(s.body, n))) {
+        s.indexFile = true;
+      }
+    }
+
     let scrubbedSfo = null;
     const container = {
       adapter,
-      name: sfo.directoryName || sfo.title || titleId,
+      name: sfo?.directoryName || sfo?.title || titleId || 'PS3 save (raw)',
       slots,
-      currentSlot: 0,
+      currentSlot: Math.max(0, slots.findIndex((s) => s.character.valid)),
       encryptFiles: anyEncrypted,
       titleId,
       sfo,
@@ -876,10 +907,10 @@ export const adapter = {
           title: 'PARAM.SFO identity',
           scrubLabel: 'Zero account ID',
           fields: [
-            { label: 'Account ID', value: s.accountId || '(none)' },
-            { label: 'Title ID', value: s.titleId || '(none)' },
-            { label: 'Directory', value: s.directoryName || '(none)' },
-            { label: 'Title', value: s.title || '(none)' },
+            { label: 'Account ID', value: s?.accountId || '(none)' },
+            { label: 'Title ID', value: s?.titleId || '(none)' },
+            { label: 'Directory', value: s?.directoryName || '(none)' },
+            { label: 'Title', value: s?.title || '(none)' },
           ],
         };
       },
@@ -891,6 +922,22 @@ export const adapter = {
       async serialize() {
         if (!slots.some((s) => s.dirty) && !scrubbedSfo) {
           return files.map((file) => ({ name: file.name, bytes: new Uint8Array(file.bytes).slice() }));
+        }
+        if (!pfd) {
+          // Raw emulator folder: write slot bodies back unencrypted.
+          const rawOut = files.map((file) => ({ name: file.name, bytes: new Uint8Array(file.bytes) }));
+          for (const slot of slots) {
+            const plain = cloneBytes(slot.body);
+            fixConsoleSlotHash(plain);
+            const idx = rawOut.findIndex((file) => file.name === slot.name);
+            if (idx >= 0) rawOut[idx].bytes = plain;
+            else rawOut.push({ name: slot.name, bytes: plain });
+          }
+          if (scrubbedSfo) {
+            const sfoIdx = rawOut.findIndex((file) => file.name.toUpperCase() === 'PARAM.SFO');
+            if (sfoIdx >= 0) rawOut[sfoIdx].bytes = scrubbedSfo;
+          }
+          return rawOut;
         }
         const out = files.map((file) => ({ name: file.name, bytes: file.bytes }));
         const outputBytes = fileLookup(out);
