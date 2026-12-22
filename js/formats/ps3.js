@@ -880,14 +880,41 @@ export const adapter = {
     // Second pass: invalid slots whose bodies embed other characters'
     // names are index/system files (rotated copies, e.g. 10AUSER.DAT
     // without the SAVE DATA marker) — tag them protected too.
-    const charNames = slots
-      .filter((s) => s.character.valid)
-      .map((s) => { try { return s.character.read().name; } catch { return ''; } })
-      .filter((n) => n && n.length >= 2);
+    const nameOf = (s) => { try { return s.character.valid ? s.character.read().name : ''; } catch { return ''; } };
+    const charNames = slots.filter((s) => s.character.valid).map(nameOf).filter((n) => n && n.length >= 2);
     for (const s of slots) {
       if (!s.character.valid && !s.indexFile && charNames.some((n) => containsUtf16be(s.body, n))) {
         s.indexFile = true;
       }
+    }
+    // Filename structure: [<generation><2-digit hex slot>]USER.DAT
+    // (bare USER.DAT = gen 0 slot 0; 1USER.DAT = gen 1 slot 0; 01USER.DAT =
+    // gen 0 slot 1; 201USER.DAT = gen 2 slot 1; slot 0x0A is the index file
+    // itself, also rotated). Highest generation per slot is current; older
+    // generations are backups (labelled in the UI, still editable).
+    const parseSlotFile = (name) => {
+      const m = String(name).toUpperCase().match(/^(.*)USER\.DAT$/);
+      if (!m) return null;
+      const p = m[1];
+      if (p === '') return { gen: 0, slot: 0 };
+      if (p.length === 1) return { gen: parseInt(p, 10) || 0, slot: 0 };
+      if (p.length === 2) return { gen: 0, slot: parseInt(p, 16) };
+      return { gen: parseInt(p.slice(0, -2), 10) || 0, slot: parseInt(p.slice(-2), 16) };
+    };
+    const bySlot = new Map();
+    for (const s of slots) {
+      const parsed = parseSlotFile(s.name);
+      if (!parsed || !Number.isFinite(parsed.slot)) continue;
+      s.slotIndexFromFile = parsed.slot;
+      if (parsed.slot === 10 && !s.character.valid) s.indexFile = true;
+      if (!bySlot.has(parsed.slot)) bySlot.set(parsed.slot, []);
+      bySlot.get(parsed.slot).push({ s, gen: parsed.gen });
+    }
+    for (const group of bySlot.values()) {
+      if (group.length < 2) continue;
+      let primary = group[0];
+      for (const g of group) if (g.gen > primary.gen) primary = g;
+      for (const g of group) if (g !== primary && g.s.character.valid) g.s.backup = true;
     }
 
     let scrubbedSfo = null;

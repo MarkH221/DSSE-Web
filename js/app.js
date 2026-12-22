@@ -149,7 +149,7 @@ function populateSlots() {
   state.container.slots.forEach((s, i) => {
     const opt = document.createElement('option');
     opt.value = String(i);
-    opt.textContent = `${i + 1}. ${s.name || 'Slot'}${s.indexFile ? ' (index — not a character)' : (s.empty ? ' (empty)' : '')}`;
+    opt.textContent = `${i + 1}. ${s.name || 'Slot'}${s.indexFile ? ' (index — not a character)' : (s.backup ? ' (backup)' : (s.empty ? ' (empty)' : ''))}`;
     opt.disabled = !!s.indexFile;
     sel.appendChild(opt);
   });
@@ -629,7 +629,7 @@ async function copyOrSwap(mode) {
     slots.forEach((s, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      o.textContent = `${i + 1}. ${s.name}${s.indexFile ? ' (index — not a character)' : (s.empty ? ' (empty)' : '')}`;
+      o.textContent = `${i + 1}. ${s.name}${s.indexFile ? ' (index — not a character)' : (s.backup ? ' (backup)' : (s.empty ? ' (empty)' : ''))}`;
       o.disabled = !!s.indexFile;
       sel.appendChild(o);
     });
