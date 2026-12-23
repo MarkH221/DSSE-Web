@@ -104,7 +104,7 @@ export const adapter = {
             const e10raw = entryBytes(parsed, 10);
             const e10body = clone(payloadOf(e10raw));
             const mi = findMirrorSlotIndex(slots.map((s) => s.body), e10body);
-            if (mi >= 0 && syncBonfireStates(e10body, slots[mi].body, true)) {
+            if (mi >= 0 && syncBonfireStates(e10body, slots[mi].body, true, 'ptde')) {
               const entry = clone(e10raw);
               entry.set(e10body, PAYLOAD_HEADER);
               working = replaceEntry({ entries: parsed.entries, bytes: working }, 10, fixHashes(entry));

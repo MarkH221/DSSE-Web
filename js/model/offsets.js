@@ -63,6 +63,9 @@ export const PROFILES = {
     // Bottomless Box: same 2048x32 layout as DSR (PtDE binary sl12 §3);
     // located by the same fail-closed validator at attune + 0x130.
     boxCount: BOX_COUNT,
+    // PtDE NetBonfireDb on-disk form (sl18): [u16 size=11][u32 id][u16 state]
+    // 20-byte stride, verified on PS3 BE saves (AmonRa/PS3Dave).
+    bonfireFormat: 'ptde',
     fields: SHARED,
   },
   dsr: {

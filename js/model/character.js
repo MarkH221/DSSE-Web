@@ -87,10 +87,34 @@ export function itemSection(id) {
 
 // Scan a body for the NetBonfireDb run: longest run of 20-byte records with
 // known bonfire ids, valid states, no repeats (every byte alignment).
-export function scanBonfireRecords(body, le = true) {
+// DSR records are plain {u32 id, u32 state} (state at +4, u32). PtDE records
+// (verified on PS3 BE saves, sl18) are the archiver stream form:
+// [u16 size=11][u32 id][u16 state][u16 field][3 bytes][padding to 20] —
+// payload is the PC serializer's 11 bytes (id + u16 + u16 + 3xu8). Records
+// exist only for bonfires the character has discovered (fresh chars: the two
+// Asylum bonfires), so the PtDE run may be as short as 2; the size prefix +
+// known id + valid u16 state makes false positives negligible.
+export function scanBonfireRecords(body, le = true, format = 'dsr') {
   const byId = new Set(DS1_BONFIRES.map((b) => b.id));
   const validStates = new Set(Object.keys(BONFIRE_STATES).map(Number));
   let best = null;
+  if (format === 'ptde') {
+    for (let start = 2; start + 20 <= body.length; start++) {
+      if (u16(body, start - 2, le) !== 11) continue;
+      const records = [];
+      const seen = new Set();
+      for (let p = start; p + 18 <= body.length; p += 20) {
+        if (u16(body, p - 2, le) !== 11) break;
+        const id = u32(body, p, le);
+        const state = u16(body, p + 4, le);
+        if (!byId.has(id) || !validStates.has(state) || seen.has(id)) break;
+        seen.add(id);
+        records.push({ id, state, offset: p });
+      }
+      if (records.length >= 2 && (!best || records.length > best.length)) best = records;
+    }
+    return best;
+  }
   for (let start = 0; start + 20 <= body.length; start++) {
     if (!byId.has(u32(body, start, le))) continue;
     const records = [];
@@ -111,16 +135,21 @@ export function scanBonfireRecords(body, le = true) {
 // Used to keep the BND4 entry-10 system copy in sync: the game appears to
 // load bonfire states from that shadow copy, so slot-only edits were being
 // overwritten on the next in-game save. Returns true if anything changed.
-export function syncBonfireStates(dstBody, srcBody, le = true) {
-  const src = scanBonfireRecords(srcBody, le);
-  const dst = scanBonfireRecords(dstBody, le);
+export function syncBonfireStates(dstBody, srcBody, le = true, format = 'dsr') {
+  const src = scanBonfireRecords(srcBody, le, format);
+  const dst = scanBonfireRecords(dstBody, le, format);
   if (!src || !dst) return false;
   const dstById = new Map(dst.map((r) => [r.id, r.offset]));
   let changed = false;
   for (const r of src) {
     const off = dstById.get(r.id);
     if (off == null) continue;
-    if (u32(dstBody, off + 4, le) !== (r.state >>> 0)) {
+    if (format === 'ptde') {
+      if (u16(dstBody, off + 4, le) !== r.state) {
+        writeU16(dstBody, off + 4, r.state, le);
+        changed = true;
+      }
+    } else if (u32(dstBody, off + 4, le) !== (r.state >>> 0)) {
       writeU32(dstBody, off + 4, r.state >>> 0, le);
       changed = true;
     }
@@ -137,6 +166,7 @@ export class Character {
     // opt out explicitly; console and DSR adapters keep full identity editing.
     this.writeNameOnSave = writeNameOnSave;
     this.le = endian === 'little';
+    this.bonfireFormat = profile.bonfireFormat || 'dsr';
     this.idLittle = idLittle;
     this.slotIndex = slotIndex;
     this.slotName = slotName;
@@ -218,7 +248,7 @@ export class Character {
   readBonfires() {
     const empty = { base: -1, records: [] };
     if (!this.valid) return empty;
-    const found = scanBonfireRecords(this.body, this.le);
+    const found = scanBonfireRecords(this.body, this.le, this.bonfireFormat);
     if (!found) return empty;
     const byId = new Map(DS1_BONFIRES.map((b) => [b.id, b]));
     return {
@@ -617,7 +647,11 @@ export class Character {
     if (Array.isArray(model.bonfires?.records)) {
       for (const rec of model.bonfires.records) {
         if (rec.offset == null || rec.offset + 8 > this.body.length) continue;
-        if (u32(this.body, rec.offset + 4, this.le) !== (rec.state >>> 0)) {
+        if (this.bonfireFormat === 'ptde') {
+          if (u16(this.body, rec.offset + 4, this.le) !== rec.state) {
+            writeU16(this.body, rec.offset + 4, rec.state, this.le);
+          }
+        } else if (u32(this.body, rec.offset + 4, this.le) !== (rec.state >>> 0)) {
           writeU32(this.body, rec.offset + 4, rec.state >>> 0, this.le);
         }
       }

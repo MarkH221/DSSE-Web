@@ -922,7 +922,13 @@ export const adapter = {
       adapter,
       name: sfo?.directoryName || sfo?.title || titleId || 'PS3 save (raw)',
       slots,
-      currentSlot: Math.max(0, slots.findIndex((s) => s.character.valid)),
+      // Prefer a primary (highest-generation, non-backup) valid character:
+      // generation backups sort before their primary (e.g. 1USER.DAT gen1
+      // before 2USER.DAT gen2), so plain findIndex would load the backup.
+      currentSlot: Math.max(0, (() => {
+        const primaryIdx = slots.findIndex((s) => s.character.valid && !s.backup && !s.indexFile);
+        return primaryIdx >= 0 ? primaryIdx : slots.findIndex((s) => s.character.valid);
+      })()),
       encryptFiles: anyEncrypted,
       titleId,
       sfo,

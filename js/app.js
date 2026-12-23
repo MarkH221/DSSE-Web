@@ -16,6 +16,7 @@ import { DSR_REINFORCE_CAPS } from '../data/dsrReinforceCaps.js';
 import { DSR_EXTRA_ITEMS } from '../data/dsrParamExtra.js';
 import { ICON_ATLAS, ICONS_B64 } from '../data/itemIcons.js';
 import { cryptoSelfTests } from './core/crypto.js';
+import { zipStore, unzip } from './core/zip.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,8 +87,14 @@ function download(name, bytes) {
 }
 
 async function readFiles(fileList) {
+  const list = Array.from(fileList);
+  // A single .zip (e.g. a PS3 folder save exported as one archive) expands
+  // to its entries as the adapter's file list.
+  if (list.length === 1 && list[0].name.toLowerCase().endsWith('.zip')) {
+    return unzip(new Uint8Array(await list[0].arrayBuffer()));
+  }
   const out = [];
-  for (const f of Array.from(fileList)) {
+  for (const f of list) {
     out.push({ name: f.webkitRelativePath || f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
   }
   return out;
@@ -602,8 +609,15 @@ function resetSection(section) {
   }
 }
 
-function downloadFiles(files) {
-  files.forEach((f, i) => setTimeout(() => download(f.name, f.bytes), i * 250));
+function downloadFiles(files, zipName) {
+  if (files.length > 1) {
+    // Multi-file saves (PS3 folders export ~25 files incl. PARAM.PFD):
+    // one .zip instead of a spew of individual downloads.
+    const base = (zipName || state.container?.name || 'save').replace(/[^\w.-]+/g, '_');
+    download(`${base}.zip`, zipStore(files));
+    return;
+  }
+  files.forEach((f) => download(f.name, f.bytes));
 }
 
 async function save() {
@@ -1033,7 +1047,7 @@ function wire() {
 
   $('backupBtn').onclick = () => {
     if (!state.input?.files) { toast('No files loaded.'); return; }
-    state.input.files.forEach((f, i) => setTimeout(() => download(`backup-${f.name}`, f.bytes), i * 200));
+    downloadFiles(state.input.files.map((f) => ({ name: `backup-${f.name}`, bytes: f.bytes })), 'backup');
   };
   $('selfTestBtn').onclick = () => {
     const results = cryptoSelfTests();
