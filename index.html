@@ -105,6 +105,7 @@
     <label>Section <select id="invSection"><option>All</option></select></label>
     <label>Search <input id="invSearch" placeholder="name or ID"><button type="button" class="clearSearch" data-target="invSearch" title="Clear search">✕</button></label>
     <label title="Show internal / empty-hand placeholder records"><input type="checkbox" id="invShowInternal"> Show internal</label>
+    <label title="Show the raw 16-hex item ID column"><input type="checkbox" id="invShowIds"> Show IDs</label>
     <button id="invRefreshBtn">Refresh</button>
     <label>Batch quantity <input id="batchQty" type="number" value="99" min="0"></label>
     <label>Batch durability <input id="batchDura" type="number" value="999" min="0"></label>
@@ -116,7 +117,7 @@
   </div>
   <div class="tableWrap">
     <table id="inventoryTable">
-      <thead><tr><th></th><th data-sort="name">Name</th><th data-sort="quantity">Qty</th><th data-sort="durability">Dura</th><th data-sort="section">Section</th><th data-sort="index">Index</th><th data-sort="id">ID</th><th></th></tr></thead>
+      <thead><tr><th></th><th data-sort="name">Name</th><th data-sort="quantity">Qty</th><th data-sort="durability">Dura</th><th data-sort="section">Section</th><th data-sort="index">Index</th><th data-sort="id">ID</th></tr></thead>
       <tbody></tbody>
     </table>
   </div>

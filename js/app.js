@@ -41,14 +41,17 @@ function iconSpan(type, low) {
 }
 // Stacked in-game description for tooltips: FMG short line, then the
 // long-desc lore. Upgrade levels strip back to base like iconSpan.
-function descTitleAttr(type, low) {
+function descText(type, low) {
   let entry = ITEM_DESCRIPTIONS[`${type}:${low}`];
   if (entry === undefined) {
     for (let d = 1; d <= 15 && entry === undefined; d++) entry = ITEM_DESCRIPTIONS[`${type}:${low - d}`];
   }
   if (!entry) return '';
   const [short, long] = entry;
-  const text = [short, long && long !== short ? long : null].filter(Boolean).join('\n\n');
+  return [short, long && long !== short ? long : null].filter(Boolean).join('\n\n');
+}
+function descTitleAttr(type, low) {
+  const text = descText(type, low);
   return text ? ` title="${escapeHtml(text)}"` : '';
 }
 const state = {
@@ -140,9 +143,12 @@ async function openSave(adapter, input) {
   try {
     await showLoading('Opening save…');
     status('Opening save…');
+    // Assign only after a successful open, so a failure leaves any
+    // previously loaded container/adapter/input pair consistent.
+    const opened = await adapter.open(input);
     state.input = input;
     state.adapter = adapter;
-    state.container = await adapter.open(input);
+    state.container = opened;
     state.slotIndex = Math.max(0, state.container.currentSlot || 0);
     state.trash = [];
     state.removed = [];
@@ -430,15 +436,20 @@ function renderInventory() {
   $('inventoryTable').querySelector('tbody').innerHTML = rows.join('');
 }
 
+const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(v)));
+
 function gather() {
   const m = state.model;
   for (const [k] of STAT_FIELDS) {
     const v = Number($(`stat_${k}`).value);
-    if (Number.isFinite(v)) m.stats[k] = v;
+    if (Number.isFinite(v)) m.stats[k] = clampNum(v, 0, 99);
   }
   for (const [k] of RES_FIELDS) {
     const v = Number($(`res_${k}`).value);
-    if (Number.isFinite(v)) m.stats[k] = v;
+    if (!Number.isFinite(v)) continue;
+    // Souls cap is the game's own (999,999,999); other resources are u32
+    // fields in the save, so just keep them non-negative here.
+    m.stats[k] = k === 'souls' ? clampNum(v, 0, 999999999) : Math.max(0, Math.trunc(v));
   }
   m.name = $('charName').value;
   const a = m.appearance || {};
@@ -512,13 +523,23 @@ function gather() {
     }
     const nameCell = tr.children[1];
     if (nameCell) {
-      const tn = [...nameCell.childNodes].find((n) => n.nodeType === 3);
+      // Name text lives inside the tooltip span (after the icon span);
+      // find it at any depth rather than as a direct child of the cell.
+      const span = [...nameCell.querySelectorAll(':scope > span')].find((s) => !s.classList.contains('itemIcon'));
+      const tn = span ? [...span.childNodes].find((n) => n.nodeType === 3) : null;
       if (tn) tn.textContent = it.name;
+      else if (span) span.appendChild(document.createTextNode(it.name));
       else nameCell.appendChild(document.createTextNode(it.name));
+      const tip = descText(type, low);
+      if (span) {
+        if (tip) span.title = tip;
+        else span.removeAttribute('title');
+      }
       const newIcon = iconSpan(type, low);
       const iconEl = nameCell.querySelector('.itemIcon');
       if (iconEl && newIcon) iconEl.outerHTML = newIcon;
       else if (iconEl) iconEl.remove();
+      else if (newIcon && span) span.insertAdjacentHTML('afterbegin', newIcon);
       else if (newIcon) nameCell.querySelector('.morphItem')?.insertAdjacentHTML('afterend', newIcon);
     }
     if (tr.children[4]) tr.children[4].textContent = it.section;
@@ -529,8 +550,8 @@ function gather() {
       const it = inv[Number(tr.dataset.index)];
       if (!it) return;
       applyRowId(tr, it);
-      it.quantity = Number(tr.querySelector('.invQty').value) || 0;
-      it.durability = Number(tr.querySelector('.invDura').value) || 0;
+      it.quantity = clampNum(Number(tr.querySelector('.invQty').value) || 0, 0, 999999999);
+      it.durability = clampNum(Number(tr.querySelector('.invDura').value) || 0, 0, 999999999);
       writeCurrentBoxItem(it);
     });
   } else {
@@ -538,8 +559,8 @@ function gather() {
       const it = m.inventory[Number(tr.dataset.index)];
       if (!it) return;
       applyRowId(tr, it);
-      it.quantity = Number(tr.querySelector('.invQty').value) || 0;
-      it.durability = Number(tr.querySelector('.invDura').value) || 0;
+      it.quantity = clampNum(Number(tr.querySelector('.invQty').value) || 0, 0, 999999999);
+      it.durability = clampNum(Number(tr.querySelector('.invDura').value) || 0, 0, 999999999);
     });
   }
 }
@@ -550,9 +571,21 @@ function gather() {
 function commitBody() {
   const slot = currentSlot();
   if (!slot || !state.model?.valid) return false;
+  const before = slot.body.slice();
   gather();
   if (state.invOwner !== 'storage') {
     slot.character.write(state.model);
+  }
+  // Only flag the slot dirty when the bytes actually changed, so a no-op
+  // commit (e.g. re-selecting the same dropdown value) doesn't force a
+  // rehash/re-sign on Save or claim there are unsaved changes.
+  const changed = before.some((b, i) => b !== slot.body[i]);
+  if (!changed) {
+    if (state.loadedSlot === slot && slot.body.every((b, i) => b === state.loadedBody?.[i])) {
+      slot.dirty = false;
+      if (!state.container?.slots?.some((s) => s.dirty)) clearDirty();
+    }
+    return true;
   }
   slot.dirty = true;
   state.container.markDirty?.(state.slotIndex);
@@ -612,9 +645,13 @@ function resetSection(section) {
       return;
     }
     slot.character.write(m);
-    slot.dirty = true;
-    state.container.markDirty?.(state.slotIndex);
-    markDirty();
+    slot.dirty = !slot.body.every((b, i) => b === state.loadedBody[i]);
+    if (slot.dirty) {
+      state.container.markDirty?.(state.slotIndex);
+      markDirty();
+    } else if (!state.container?.slots?.some((s) => s.dirty)) {
+      clearDirty();
+    }
     refresh();
     toast(`${section} reverted to loaded values.`);
   } catch (err) {
@@ -636,13 +673,41 @@ function downloadFiles(files, zipName) {
 async function save() {
   if (!state.container) { toast('Nothing to save.'); return; }
   try {
-    commitBody(); // flush any edit still inside the auto-apply debounce window
+    // Flush any edit still inside the auto-apply debounce window; if the
+    // current slot can't be committed (invalid/unvalidated), stop rather
+    // than downloading the untouched body and calling it "Saved".
+    if (!commitBody()) { toast('Load a valid save slot first.'); return; }
     const files = await state.container.serialize();
     downloadFiles(files);
     clearDirty();
     status(`Saved ${files.length} file(s). Keep your original backup until you verify in game.`);
   } catch (err) {
     toast(`Save failed: ${err.message}`);
+  }
+}
+
+async function saveAs() {
+  if (!state.container) { toast('Nothing to save.'); return; }
+  if (typeof window.showSaveFilePicker !== 'function') { save(); return; }
+  try {
+    if (!commitBody()) { toast('Load a valid save slot first.'); return; }
+    const files = await state.container.serialize();
+    const multi = files.length > 1;
+    const base = (state.container.name || 'save').replace(/[^\w.-]+/g, '_');
+    const bytes = multi ? zipStore(files) : files[0].bytes;
+    // Picker is opened synchronously after serialize; if the browser has
+    // dropped transient activation by then it throws and we fall back.
+    const handle = await window.showSaveFilePicker({
+      suggestedName: multi ? `${base}.zip` : files[0].name,
+    });
+    const writable = await handle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    clearDirty();
+    status(`Saved as ${handle.name}. Keep your original backup until you verify in game.`);
+  } catch (err) {
+    if (err?.name === 'AbortError') return; // user cancelled the picker
+    toast(`Save as failed: ${err.message}`);
   }
 }
 
@@ -925,6 +990,9 @@ function restoreTrash() {
 }
 
 function wire() {
+  window.addEventListener('beforeunload', (e) => {
+    if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
   document.querySelectorAll('.tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
@@ -950,7 +1018,7 @@ function wire() {
 
   $('slotSelect').onchange = (e) => { state.slotIndex = Number(e.target.value); refresh(); };
   $('saveBtn').onclick = save;
-  $('saveAsBtn').onclick = save;
+  $('saveAsBtn').onclick = saveAs;
   $('addItemBtn').onclick = openAddDialog;
   $('addDialog').addEventListener('close', addChecked);
   $('helpBtn').onclick = () => $('helpDialog').showModal();
@@ -996,7 +1064,10 @@ function wire() {
   };
   $('maxSoulsBtn').onclick = () => { $('res_souls').value = 999999999; autoCommit(); };
 
-  $('invRefreshBtn').onclick = renderInventory;
+  // Gather first so the re-render shows (and keeps) whatever is currently
+  // typed in the rows, instead of discarding edits still inside the
+  // auto-commit debounce window.
+  $('invRefreshBtn').onclick = () => { if (state.model?.valid) gather(); renderInventory(); };
   $('invOwner').onchange = (e) => { state.invOwner = e.target.value; renderInventory(); };
   $('invSection').onchange = renderInventory;
   $('invSearch').oninput = renderInventory;
@@ -1010,11 +1081,15 @@ function wire() {
     };
   });
   $('invShowInternal').onchange = (e) => { state.showInternal = e.target.checked; renderInventory(); };
+  const invTable = $('inventoryTable');
+  invTable.classList.add('hideIds'); // IDs hidden by default; toggle shows the column
+  $('invShowIds').onchange = (e) => { invTable.classList.toggle('hideIds', !e.target.checked); };
   $('batchApplyBtn').onclick = () => {
     const q = Number($('batchQty').value);
     const d = Number($('batchDura').value);
     $('inventoryTable').querySelectorAll('tbody tr').forEach((tr) => {
       if (!tr.querySelector('.invCheck').checked) return;
+      if (tr.querySelector('.invId')?.value === EMPTY_ID) return;
       tr.querySelector('.invQty').value = q;
       tr.querySelector('.invDura').value = d;
     });
@@ -1024,11 +1099,13 @@ function wire() {
     const rows = [...$('inventoryTable').querySelectorAll('tbody tr')].filter((tr) => tr.querySelector('.invCheck').checked);
     if (!rows.length) return;
     const m = state.model;
+    let deleted = 0;
     for (const tr of rows) {
       const it = state.invOwner === 'storage'
         ? (m.box?.items || [])[Number(tr.dataset.index)]
         : m.inventory[Number(tr.dataset.index)];
       if (!it || it.id === EMPTY_ID) continue;
+      deleted++;
       state.removed.push({ ...it });
       it.id = EMPTY_ID; it.name = 'Empty Slot'; it.section = 'Empty';
       it.quantity = 0; it.slotIndex = it.index; it.durability = 0; it.partial = 0;
@@ -1037,8 +1114,9 @@ function wire() {
       // the row's ID field when apply() commits.
       tr.remove();
     }
+    if (!deleted) { toast('No items selected to delete.'); return; }
     apply('inventory');
-    toast(`${rows.length} item(s) moved to trash.`);
+    toast(`${deleted} item(s) moved to trash.`);
   };
   $('inventoryTable').addEventListener('click', (e) => {
     if (!e.target.classList.contains('morphItem')) return;

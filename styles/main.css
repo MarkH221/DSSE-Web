@@ -56,7 +56,7 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Item icon sprites: atlas is embedded in data/itemIcons.js and injected
-   as a blob URL by app.js loadIconAtlas() (82x92 cells shown at 36x40). */
+   as a data: URL by app.js loadIconAtlas() (82x92 cells shown at 36x40). */
 .itemIcon {
   display: inline-block;
   width: 36px;
@@ -123,6 +123,9 @@ th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: l
 th { position: sticky; top: 0; background: var(--panel2); color: var(--accent); z-index: 1; }
 tr:hover td { background: #232732; }
 tr.empty td { color: var(--muted); font-style: italic; }
+/* ID is the 7th column; hidden by default to save width (inputs stay in
+   the DOM so gather/morph still work while hidden). */
+#inventoryTable.hideIds th:nth-child(7), #inventoryTable.hideIds td:nth-child(7) { display: none; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 dialog {
