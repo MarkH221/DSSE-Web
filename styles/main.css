@@ -114,7 +114,7 @@ label input, label select { color: var(--text); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .grid.equip { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .field { display: flex; flex-direction: column; gap: 3px; }
-.field span { color: var(--muted); font-size: 12px; }
+.field span, .field label { color: var(--muted); font-size: 12px; }
 .field input, .field select { width: 100%; }
 
 .tableWrap { overflow: auto; max-height: 58vh; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
@@ -147,4 +147,58 @@ code { color: var(--accent2); }
   position: fixed; right: 18px; bottom: 18px; padding: 10px 14px;
   background: var(--panel2); border: 1px solid var(--accent); border-radius: 6px;
   z-index: 10; max-width: 420px;
+}
+
+/* Sort header buttons inherit the header look; keyboard focus gets the
+   same accent outline as other controls. */
+.sortBtn {
+  background: none; border: 0; padding: 0; color: inherit; font: inherit;
+  cursor: pointer; text-align: inherit;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Touch targets: desktop padding is too small for fingers. */
+@media (pointer: coarse) {
+  button, select, input { min-height: 40px; padding: 9px 12px; }
+  .morphItem, .clearSearch { min-width: 40px; }
+  th, td { padding: 9px 8px; }
+}
+
+/* Portrait phones: single-column cards, compact topbar, inventory rows
+   stacked as cards (ID column still hides by default, toggle shows it). */
+@media (max-width: 640px) {
+  .topbar, .tabs, #statusbar { padding: 8px; gap: 6px; }
+  .brand { font-size: 16px; }
+  .slotLabel { flex-basis: 100%; }
+  .slotLabel select { flex: 1; }
+  .grid, .grid.equip { grid-template-columns: 1fr; }
+  /* Phone inventory: rows become stacked cards flowing down, one field
+     per line, instead of a wide table squeezed sideways. */
+  #inventoryTable thead { display: none; }
+  #inventoryTable, #inventoryTable tbody, #inventoryTable tr { display: block; width: 100%; }
+  #inventoryTable tr {
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--panel2); margin: 8px; padding: 6px 4px;
+  }
+  #inventoryTable td { display: block; width: 100%; border-bottom: 0; padding: 3px 8px; white-space: normal; }
+  #inventoryTable td:nth-child(1) { display: inline-block; width: auto; vertical-align: middle; }
+  #inventoryTable td:nth-child(2) { display: inline-block; width: calc(100% - 52px); vertical-align: middle; }
+  #inventoryTable td:nth-child(2) > span { max-width: none; }
+  #inventoryTable td:nth-child(3)::before { content: "Qty: "; }
+  #inventoryTable td:nth-child(4)::before { content: "Dura: "; }
+  #inventoryTable td:nth-child(5)::before { content: "Section: "; }
+  #inventoryTable td:nth-child(6)::before { content: "Index: "; }
+  /* Fixed-width label column so Qty/Dura/Section/Index values line up. */
+  #inventoryTable td:nth-child(3)::before, #inventoryTable td:nth-child(4)::before,
+  #inventoryTable td:nth-child(5)::before, #inventoryTable td:nth-child(6)::before {
+    display: inline-block; width: 84px; color: var(--muted);
+  }
+  #inventoryTable .invQty { width: 96px !important; }
+  #inventoryTable .invDura { width: 96px !important; }
+  dialog { width: 96vw; padding: 12px; }
+  label { margin-right: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
 }

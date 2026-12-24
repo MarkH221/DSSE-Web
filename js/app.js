@@ -52,7 +52,9 @@ function descText(type, low) {
 }
 function descTitleAttr(type, low) {
   const text = descText(type, low);
-  return text ? ` title="${escapeHtml(text)}"` : '';
+  // Focusable so keyboard/screen-reader users can reach the description
+  // too, not just hover users; aria-label carries the text for AT.
+  return text ? ` title="${escapeHtml(text)}" tabindex="0" aria-label="${escapeHtml(text)}"` : '';
 }
 const state = {
   input: null,
@@ -218,7 +220,7 @@ function refresh() {
 // scrub-able identity fields (360 console/profile/device IDs, PS3 account
 // ID, BND4 header save ID). Adapters provide platformInfo()/scrubPlatform().
 function renderPlatform() {
-  const btn = $('platformTabBtn');
+  const btn = document.querySelector('.tab[data-tab="tabPlatform"]');
   const info = state.container?.platformInfo?.();
   if (!info) {
     btn.style.display = 'none';
@@ -235,7 +237,7 @@ function renderPlatform() {
 }
 
 function field(label, id, value, type = 'number', extra = '') {
-  return `<div class="field"><span>${label}</span><input id="${id}" type="${type}" value="${escapeHtml(String(value ?? ''))}" ${extra}></div>`;
+  return `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${escapeHtml(String(value ?? ''))}" ${extra}></div>`;
 }
 
 const STAT_FIELDS = [
@@ -306,7 +308,7 @@ function equipSelect(label, id, items, selected, dsr = false) {
     const mark = (dsr ? selected === value : selected === it.index) ? ' selected' : '';
     opts.push(`<option value="${value}"${mark}>${escapeHtml(it.name)} [${it.id.slice(-6)}]</option>`);
   }
-  return `<div class="field"><span>${label}</span><select id="${id}">${opts.join('')}</select></div>`;
+  return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${opts.join('')}</select></div>`;
 }
 
 function escapeHtml(s) {
@@ -376,8 +378,8 @@ function renderEquipment() {
       if (low === s.id) opts.push(`<option value="${low}" selected>${escapeHtml(it.name)}</option>`);
       else opts.push(`<option value="${low}">${escapeHtml(it.name)}</option>`);
     }
-    return `<div class="field"><span>Spell ${i + 1}</span><select id="att_id_${i}">${opts.join('')}</select>` +
-      `<input id="att_count_${i}" type="number" min="0" value="${s.count || 0}"></div>`;
+    return `<div class="field"><label for="att_id_${i}">Spell ${i + 1}</label><select id="att_id_${i}">${opts.join('')}</select>` +
+      `<input id="att_count_${i}" type="number" min="0" value="${s.count || 0}" aria-label="Attuned count for spell ${i + 1}"></div>`;
   }).join('');
 }
 
@@ -426,12 +428,12 @@ function renderInventory() {
     const cls = it.id === EMPTY_ID ? ' class="empty"' : '';
     return `<tr${cls} data-index="${it.index}">` +
       `<td><input type="checkbox" class="invCheck"></td>` +
-      `<td><button class="morphItem" title="Change item">✎</button><span${descTitleAttr(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}>${iconSpan(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}${escapeHtml(it.name)}</span></td>` +
-      `<td><input class="invQty" type="number" min="0" value="${it.quantity}" style="width:80px"></td>` +
-      `<td><input class="invDura" type="number" min="0" value="${it.durability}" style="width:70px"></td>` +
+      `<td><button class="morphItem" title="Change item" aria-label="Change ${escapeHtml(it.name)}">✎</button><span${descTitleAttr(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}>${iconSpan(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}${escapeHtml(it.name)}</span></td>` +
+      `<td><input class="invQty" type="number" min="0" value="${it.quantity}" style="width:80px" aria-label="Quantity"></td>` +
+      `<td><input class="invDura" type="number" min="0" value="${it.durability}" style="width:70px" aria-label="Durability"></td>` +
       `<td>${escapeHtml(it.section)}</td>` +
       `<td>${it.slotIndex ?? it.index}</td>` +
-      `<td><input class="invId" value="${escapeHtml(it.id)}" style="width:150px" spellcheck="false" title="Full 16-hex item ID (type + number)"></td></tr>`;
+      `<td><input class="invId" value="${escapeHtml(it.id)}" style="width:150px" spellcheck="false" title="Full 16-hex item ID (type + number)" aria-label="Item ID"></td></tr>`;
   });
   $('inventoryTable').querySelector('tbody').innerHTML = rows.join('');
 }
@@ -532,8 +534,8 @@ function gather() {
       else nameCell.appendChild(document.createTextNode(it.name));
       const tip = descText(type, low);
       if (span) {
-        if (tip) span.title = tip;
-        else span.removeAttribute('title');
+        if (tip) { span.title = tip; span.tabIndex = 0; span.setAttribute('aria-label', tip); }
+        else { span.removeAttribute('title'); span.removeAttribute('aria-label'); span.tabIndex = -1; }
       }
       const newIcon = iconSpan(type, low);
       const iconEl = nameCell.querySelector('.itemIcon');
@@ -993,13 +995,30 @@ function wire() {
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
   });
-  document.querySelectorAll('.tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tabpage').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      $(btn.dataset.tab).classList.add('active');
+  const activateTab = (btn) => {
+    document.querySelectorAll('.tab').forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
     });
+    document.querySelectorAll('.tabpage').forEach((p) => p.classList.remove('active'));
+    $(btn.dataset.tab).classList.add('active');
+  };
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => activateTab(btn));
+  });
+  document.querySelector('.tabs')?.addEventListener('keydown', (e) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...document.querySelectorAll('.tab')].filter((b) => b.style.display !== 'none');
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? tabs[0]
+      : e.key === 'End' ? tabs[tabs.length - 1]
+      : tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    activateTab(next);
+    next.focus();
   });
 
   $('openFileBtn').onclick = () => $('fileInput').click();
@@ -1124,15 +1143,18 @@ function wire() {
     openAddDialog('morph', { owner: state.invOwner, index: Number(tr.dataset.index) });
   });
   $('inventoryTable').querySelector('thead').addEventListener('click', (e) => {
-    const th = e.target.closest('th[data-sort]');
-    if (!th) return;
-    const key = th.dataset.sort;
+    const btn = e.target.closest('button[data-sort]');
+    if (!btn) return;
+    const key = btn.dataset.sort;
     if (state.invSort.key === key) state.invSort.dir *= -1;
     else state.invSort = { key, dir: 1 };
-    document.querySelectorAll('#inventoryTable th[data-sort]').forEach((h) => {
-      const base = h.dataset.sortLabel || h.textContent.replace(/\s*[▲▼]$/, '');
-      h.dataset.sortLabel = base;
-      h.textContent = h.dataset.sort === key ? `${base} ${state.invSort.dir > 0 ? '▲' : '▼'}` : base;
+    document.querySelectorAll('#inventoryTable .sortBtn').forEach((b) => {
+      const base = b.dataset.sortLabel || b.textContent.replace(/\s*[▲▼]$/, '');
+      b.dataset.sortLabel = base;
+      const active = b.dataset.sort === key;
+      b.textContent = active ? `${base} ${state.invSort.dir > 0 ? '▲' : '▼'}` : base;
+      const th = b.closest('th');
+      if (th) th.setAttribute('aria-sort', active ? (state.invSort.dir > 0 ? 'ascending' : 'descending') : 'none');
     });
     renderInventory();
   });

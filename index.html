@@ -36,18 +36,18 @@
   <button id="importSlotBtn">Import</button>
 </header>
 
-<div id="statusbar"><span id="status">Idle — everything runs locally in your browser. Back up your save first.</span><span id="dirtyFlag"></span></div>
+<div id="statusbar"><span id="status" aria-live="polite">Idle — everything runs locally in your browser. Back up your save first.</span><span id="dirtyFlag" aria-live="polite"></span></div>
 
-<nav class="tabs">
-  <button class="tab active" data-tab="tabStats">Character</button>
-  <button class="tab" data-tab="tabEquipment">Equipment</button>
-  <button class="tab" data-tab="tabInventory">Inventory</button>
-  <button class="tab" data-tab="tabTools">Tools</button>
-  <button class="tab" data-tab="tabPlatform" id="platformTabBtn" style="display:none">Platform</button>
+<nav class="tabs" role="tablist" aria-label="Editor sections">
+  <button class="tab active" role="tab" id="tabbtn-tabStats" aria-selected="true" aria-controls="tabStats" data-tab="tabStats">Character</button>
+  <button class="tab" role="tab" id="tabbtn-tabEquipment" aria-selected="false" aria-controls="tabEquipment" data-tab="tabEquipment" tabindex="-1">Equipment</button>
+  <button class="tab" role="tab" id="tabbtn-tabInventory" aria-selected="false" aria-controls="tabInventory" data-tab="tabInventory" tabindex="-1">Inventory</button>
+  <button class="tab" role="tab" id="tabbtn-tabTools" aria-selected="false" aria-controls="tabTools" data-tab="tabTools" tabindex="-1">Tools</button>
+  <button class="tab" role="tab" id="tabbtn-tabPlatform" aria-selected="false" aria-controls="tabPlatform" data-tab="tabPlatform" tabindex="-1" style="display:none">Platform</button>
 </nav>
 
 <main>
-<section class="tabpage active" id="tabStats">
+<section class="tabpage active" id="tabStats" role="tabpanel" aria-labelledby="tabbtn-tabStats">
   <div class="card">
     <h2>Character</h2>
     <h3>Attributes</h3>
@@ -87,7 +87,7 @@
   </div>
 </section>
 
-<section class="tabpage" id="tabEquipment">
+<section class="tabpage" id="tabEquipment" role="tabpanel" aria-labelledby="tabbtn-tabEquipment">
   <div class="card">
     <h2>Equipped</h2>
     <div id="equipFields" class="grid equip"></div>
@@ -99,7 +99,7 @@
   </div>
 </section>
 
-<section class="tabpage" id="tabInventory">
+<section class="tabpage" id="tabInventory" role="tabpanel" aria-labelledby="tabbtn-tabInventory">
   <div class="card toolbar">
     <label>Inventory <select id="invOwner"><option value="carried">Held</option><option value="storage">Storage</option></select></label>
     <label>Section <select id="invSection"><option>All</option></select></label>
@@ -117,13 +117,13 @@
   </div>
   <div class="tableWrap">
     <table id="inventoryTable">
-      <thead><tr><th></th><th data-sort="name">Name</th><th data-sort="quantity">Qty</th><th data-sort="durability">Dura</th><th data-sort="section">Section</th><th data-sort="index">Index</th><th data-sort="id">ID</th></tr></thead>
+      <thead><tr><th></th><th data-sort="name"><button type="button" class="sortBtn" data-sort="name">Name</button></th><th data-sort="quantity"><button type="button" class="sortBtn" data-sort="quantity">Qty</button></th><th data-sort="durability"><button type="button" class="sortBtn" data-sort="durability">Dura</button></th><th data-sort="section"><button type="button" class="sortBtn" data-sort="section">Section</button></th><th data-sort="index"><button type="button" class="sortBtn" data-sort="index">Index</button></th><th data-sort="id"><button type="button" class="sortBtn" data-sort="id">ID</button></th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
 </section>
 
-<section class="tabpage" id="tabTools">
+<section class="tabpage" id="tabTools" role="tabpanel" aria-labelledby="tabbtn-tabTools">
   <div class="card">
     <h2>Safety &amp; diagnostics</h2>
     <p>All parsing and writing happens locally. No network requests. Downloaded files are untouched originals plus your edits.</p>
@@ -137,7 +137,7 @@
   </div>
 </section>
 
-<section class="tabpage" id="tabPlatform">
+<section class="tabpage" id="tabPlatform" role="tabpanel" aria-labelledby="tabbtn-tabPlatform">
   <div class="card">
     <h2 id="platformTitle">Platform identity</h2>
     <div id="platformFields" class="grid stats"></div>
@@ -187,7 +187,7 @@
 </dialog>
 
 <div id="loadingOverlay" hidden><div class="spinner"></div><div id="loadingText">Loading…</div></div>
-<div id="toast" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
