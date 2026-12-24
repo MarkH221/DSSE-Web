@@ -15,6 +15,7 @@ import { DSR_PATH_WEAPONS } from '../data/dsrParamPaths.js';
 import { DSR_REINFORCE_CAPS } from '../data/dsrReinforceCaps.js';
 import { DSR_EXTRA_ITEMS } from '../data/dsrParamExtra.js';
 import { ICON_ATLAS, ICONS_B64 } from '../data/itemIcons.js';
+import { ITEM_DESCRIPTIONS } from '../data/itemDescriptions.js';
 import { cryptoSelfTests } from './core/crypto.js';
 import { zipStore, unzip } from './core/zip.js';
 
@@ -37,6 +38,18 @@ function iconSpan(type, low) {
   const col = idx % ICON_ATLAS.cols;
   const row = Math.floor(idx / ICON_ATLAS.cols);
   return `<span class="itemIcon" style="background-position:-${col * 36}px -${row * 40}px"></span>`;
+}
+// Stacked in-game description for tooltips: FMG short line, then the
+// long-desc lore. Upgrade levels strip back to base like iconSpan.
+function descTitleAttr(type, low) {
+  let entry = ITEM_DESCRIPTIONS[`${type}:${low}`];
+  if (entry === undefined) {
+    for (let d = 1; d <= 15 && entry === undefined; d++) entry = ITEM_DESCRIPTIONS[`${type}:${low - d}`];
+  }
+  if (!entry) return '';
+  const [short, long] = entry;
+  const text = [short, long && long !== short ? long : null].filter(Boolean).join('\n\n');
+  return text ? ` title="${escapeHtml(text)}"` : '';
 }
 const state = {
   input: null,
@@ -407,7 +420,7 @@ function renderInventory() {
     const cls = it.id === EMPTY_ID ? ' class="empty"' : '';
     return `<tr${cls} data-index="${it.index}">` +
       `<td><input type="checkbox" class="invCheck"></td>` +
-      `<td><button class="morphItem" title="Change item">✎</button>${iconSpan(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}${escapeHtml(it.name)}</td>` +
+      `<td><button class="morphItem" title="Change item">✎</button><span${descTitleAttr(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}>${iconSpan(parseInt(it.id.slice(0, 8), 16) >>> 0, parseInt(it.id.slice(8), 16) >>> 0)}${escapeHtml(it.name)}</span></td>` +
       `<td><input class="invQty" type="number" min="0" value="${it.quantity}" style="width:80px"></td>` +
       `<td><input class="invDura" type="number" min="0" value="${it.durability}" style="width:70px"></td>` +
       `<td>${escapeHtml(it.section)}</td>` +
@@ -793,7 +806,8 @@ function openAddDialog(mode, morphTarget) {
         const id = isDsr ? String(it.id) : it.i;
         const typeAttr = isDsr ? ` data-type="${it.t}"` : '';
         const icon = isDsr ? iconSpan(it.t, it.id) : iconSpan(parseInt(it.i.slice(0, 8), 16) >>> 0, parseInt(it.i.slice(8), 16) >>> 0);
-        return `<label><input type="checkbox" class="addCheck" data-id="${id}" data-srcidx="${idx}"${typeAttr}>${icon}${escapeHtml(it.n)}</label>`;
+        const descAttr = isDsr ? descTitleAttr(it.t, it.id) : descTitleAttr(parseInt(it.i.slice(0, 8), 16) >>> 0, parseInt(it.i.slice(8), 16) >>> 0);
+        return `<label${descAttr}><input type="checkbox" class="addCheck" data-id="${id}" data-srcidx="${idx}"${typeAttr}>${icon}${escapeHtml(it.n)}</label>`;
       }).join('');
   };
   const cats = [...new Set(source.map((it) => it.c).filter(Boolean))];
