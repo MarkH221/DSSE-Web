@@ -302,13 +302,20 @@ function renderAppearance() {
 
 function equipSelect(label, id, items, selected, dsr = false) {
   const opts = ['<option value="4294967295">— empty —</option>'];
+  let selIcon = '';
   for (const it of items) {
     if (!it || it.id === EMPTY_ID) continue;
     const value = dsr ? (parseInt(it.id.slice(-8), 16) >>> 0) : it.index;
-    const mark = (dsr ? selected === value : selected === it.index) ? ' selected' : '';
-    opts.push(`<option value="${value}"${mark}>${escapeHtml(it.name)} [${it.id.slice(-6)}]</option>`);
+    const isSel = dsr ? selected === value : selected === it.index;
+    const mark = isSel ? ' selected' : '';
+    const type = parseInt(String(it.id).slice(0, 8), 16) >>> 0;
+    const low = parseInt(String(it.id).slice(-8), 16) >>> 0;
+    if (isSel) selIcon = iconSpan(type, low);
+    // Options are text-only in a native select, so the icon lives beside
+    // the control (.equipIcon) and is refreshed on change instead.
+    opts.push(`<option value="${value}" data-type="${type}" data-low="${low}"${mark}>${escapeHtml(it.name)}</option>`);
   }
-  return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${opts.join('')}</select></div>`;
+  return `<div class="field"><label for="${id}">${label}</label><div class="equipRow"><span class="equipIcon">${selIcon}</span><select id="${id}">${opts.join('')}</select></div></div>`;
 }
 
 function escapeHtml(s) {
@@ -317,28 +324,44 @@ function escapeHtml(s) {
 
 function renderEquipment() {
   const inv = state.model.inventory || [];
-  const bySection = (...sections) => inv.filter((i) => sections.includes((i.section || '').toLowerCase()));
+  const lowOf = (it) => parseInt(String(it.id).slice(-8), 16) >>> 0;
+  const catOf = (it) => (it.section || '').toLowerCase();
+  // Protector slot is encoded in the param ID's thousands digit
+  // (protectorCategory: 0 helm, 1 chest, 2 arms, 3 legs — e.g. Knight
+  // 390000/391000/392000/393000), in both PtDE and DSR numbering.
+  const armorSlot = (it) => Math.floor(lowOf(it) / 1000) % 10;
+  const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  // Quick slots accept usable consumables only — not key items or upgrade
+  // materials. The PtDE table separates those categories; DSR merges them
+  // into "Usable Items", so exclude by name against the PtDE Key/Material lists.
+  const noQuick = new Set(ITEMS.filter((x) => x.c === 'Keys' || x.c === 'Upgrade Materials').map((x) => normName(x.n)));
+  const weapons = inv.filter((it) => ['weapons', 'shields'].includes(catOf(it)));
+  const armorBySlot = (s) => inv.filter((it) => catOf(it) === 'armor' && armorSlot(it) === s);
+  const rings = inv.filter((it) => catOf(it) === 'rings');
+  const arrows = inv.filter((it) => catOf(it) === 'ammo' && /arrow/i.test(it.name));
+  const bolts = inv.filter((it) => catOf(it) === 'ammo' && /bolt/i.test(it.name));
+  const quick = inv.filter((it) => catOf(it) === 'usable items' && !noQuick.has(normName(it.name)));
   const groups = [
     // Save order is LH1, RH1, LH2, RH2 (same as the original PtDE editor).
-    ['Left hand 1', 'eq_weapon0', bySection('weapons', 'shields', 'unknown'), state.model.equipment.weapon[0]],
-    ['Right hand 1', 'eq_weapon1', bySection('weapons', 'shields', 'unknown'), state.model.equipment.weapon[1]],
-    ['Left hand 2', 'eq_weapon2', bySection('weapons', 'shields', 'unknown'), state.model.equipment.weapon[2]],
-    ['Right hand 2', 'eq_weapon3', bySection('weapons', 'shields', 'unknown'), state.model.equipment.weapon[3]],
-    ['Helm', 'eq_armor0', bySection('armor', 'unknown'), state.model.equipment.armor[0]],
-    ['Chest', 'eq_armor1', bySection('armor', 'unknown'), state.model.equipment.armor[1]],
-    ['Gauntlets', 'eq_armor2', bySection('armor', 'unknown'), state.model.equipment.armor[2]],
-    ['Leggings', 'eq_armor3', bySection('armor', 'unknown'), state.model.equipment.armor[3]],
-    ['Ring 1', 'eq_ring0', bySection('rings', 'unknown'), state.model.equipment.ring[0]],
-    ['Ring 2', 'eq_ring1', bySection('rings', 'unknown'), state.model.equipment.ring[1]],
-    ['Arrow 1', 'eq_ammo0', bySection('ammo', 'weapons', 'shields', 'unknown'), state.model.equipment.ammo[0]],
-    ['Bolt 1', 'eq_ammo1', bySection('ammo', 'weapons', 'shields', 'unknown'), state.model.equipment.ammo[1]],
-    ['Arrow 2', 'eq_ammo2', bySection('ammo', 'weapons', 'shields', 'unknown'), state.model.equipment.ammo[2]],
-    ['Bolt 2', 'eq_ammo3', bySection('ammo', 'weapons', 'shields', 'unknown'), state.model.equipment.ammo[3]],
-    ['Quick item 1', 'eq_usable0', bySection('usable items', 'unknown'), state.model.equipment.usable[0]],
-    ['Quick item 2', 'eq_usable1', bySection('usable items', 'unknown'), state.model.equipment.usable[1]],
-    ['Quick item 3', 'eq_usable2', bySection('usable items', 'unknown'), state.model.equipment.usable[2]],
-    ['Quick item 4', 'eq_usable3', bySection('usable items', 'unknown'), state.model.equipment.usable[3]],
-    ['Quick item 5', 'eq_usable4', bySection('usable items', 'unknown'), state.model.equipment.usable[4]],
+    ['Left hand 1', 'eq_weapon0', weapons, state.model.equipment.weapon[0]],
+    ['Right hand 1', 'eq_weapon1', weapons, state.model.equipment.weapon[1]],
+    ['Left hand 2', 'eq_weapon2', weapons, state.model.equipment.weapon[2]],
+    ['Right hand 2', 'eq_weapon3', weapons, state.model.equipment.weapon[3]],
+    ['Helm', 'eq_armor0', armorBySlot(0), state.model.equipment.armor[0]],
+    ['Chest', 'eq_armor1', armorBySlot(1), state.model.equipment.armor[1]],
+    ['Gauntlets', 'eq_armor2', armorBySlot(2), state.model.equipment.armor[2]],
+    ['Leggings', 'eq_armor3', armorBySlot(3), state.model.equipment.armor[3]],
+    ['Ring 1', 'eq_ring0', rings, state.model.equipment.ring[0]],
+    ['Ring 2', 'eq_ring1', rings, state.model.equipment.ring[1]],
+    ['Arrow 1', 'eq_ammo0', arrows, state.model.equipment.ammo[0]],
+    ['Bolt 1', 'eq_ammo1', bolts, state.model.equipment.ammo[1]],
+    ['Arrow 2', 'eq_ammo2', arrows, state.model.equipment.ammo[2]],
+    ['Bolt 2', 'eq_ammo3', bolts, state.model.equipment.ammo[3]],
+    ['Quick item 1', 'eq_usable0', quick, state.model.equipment.usable[0]],
+    ['Quick item 2', 'eq_usable1', quick, state.model.equipment.usable[1]],
+    ['Quick item 3', 'eq_usable2', quick, state.model.equipment.usable[2]],
+    ['Quick item 4', 'eq_usable3', quick, state.model.equipment.usable[3]],
+    ['Quick item 5', 'eq_usable4', quick, state.model.equipment.usable[4]],
   ];
   const dsr = state.adapter?.game === 'dsr';
   // DSR equipment stores direct IDs, so options dedupe by ID. Internal
@@ -356,8 +379,9 @@ function renderEquipment() {
         const keepPlaceholder = kind === 'armor' && type === 0x10000000 && low === 900000 + slotIdx * 1000;
         if (!keepFists && !keepPlaceholder) continue;
       }
-      if (seen.has(low)) continue;
-      seen.add(low);
+      const key = `${type}:${low}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.push(it);
     }
     return out;
@@ -368,7 +392,16 @@ function renderEquipment() {
       const kind = gi < 4 ? 'weapon' : gi < 8 ? 'armor' : 'other';
       opts = cleanDsrItems(items, kind, gi < 4 ? gi : gi - 4);
     }
-    return equipSelect(label, id, opts, dsr ? sel?.lowId : sel?.invIndex, dsr);
+    const selVal = dsr ? sel?.lowId : sel?.invIndex;
+    // Grandfather clause: whatever is currently equipped stays selectable
+    // even if it falls outside the filtered pool (e.g. unknown-section
+    // records), so rendering can never silently clear a slot on commit.
+    if (sel && selVal != null && selVal !== 0xffffffff &&
+        !opts.some((it) => (dsr ? lowOf(it) === selVal : it.index === selVal))) {
+      const found = inv.find((it) => (dsr ? lowOf(it) === selVal : it.index === selVal));
+      if (found) opts = [found, ...opts];
+    }
+    return equipSelect(label, id, opts, selVal, dsr);
   }).join('');
   const spells = inv.filter((i) => (i.section || '').toLowerCase() === 'magic');
   $('attuneFields').innerHTML = state.model.equipment.attunement.map((s, i) => {
@@ -1036,6 +1069,15 @@ function wire() {
   };
 
   $('slotSelect').onchange = (e) => { state.slotIndex = Number(e.target.value); refresh(); };
+  // Keep the icon beside each equipment dropdown in sync with its selection.
+  $('equipFields').addEventListener('change', (e) => {
+    const sel = e.target;
+    if (sel.tagName !== 'SELECT') return;
+    const opt = sel.selectedOptions?.[0];
+    const iconEl = sel.closest('.equipRow')?.querySelector('.equipIcon');
+    if (!iconEl || !opt) return;
+    iconEl.innerHTML = opt.dataset.type != null ? iconSpan(Number(opt.dataset.type), Number(opt.dataset.low)) : '';
+  });
   $('saveBtn').onclick = save;
   $('saveAsBtn').onclick = saveAs;
   $('addItemBtn').onclick = openAddDialog;

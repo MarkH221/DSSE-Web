@@ -116,6 +116,10 @@ label input, label select { color: var(--text); }
 .field { display: flex; flex-direction: column; gap: 3px; }
 .field span, .field label { color: var(--muted); font-size: 12px; }
 .field input, .field select { width: 100%; }
+/* Equipment dropdowns: current-selection icon beside the select. */
+.equipRow { display: flex; align-items: center; gap: 8px; }
+.equipRow select { flex: 1; min-width: 0; }
+.equipIcon { flex: 0 0 auto; display: inline-flex; min-width: 36px; min-height: 40px; align-items: center; }
 
 .tableWrap { overflow: auto; max-height: 58vh; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 table { width: 100%; border-collapse: collapse; }
