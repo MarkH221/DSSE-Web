@@ -305,6 +305,16 @@ export class Character {
       : utf16beToString(this.body, off, max);
   }
 
+  // Cheap identity read for slot-picker labels: avoids a full read()
+  // (inventory/box/bonfires/equipment) just to name and level a slot.
+  readIdentity() {
+    if (!this.valid) return null;
+    return {
+      name: this.readName() || '',
+      level: this.readScalar('level', this.profile.widths.level),
+    };
+  }
+
   writeName(name) {
     if (!this.valid) return;
     const off = this.at('name');

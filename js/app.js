@@ -171,13 +171,25 @@ async function openSave(adapter, input) {
   }
 }
 
+// "3. Name Lv" style label: prefer the
+// character's own name + soul level via a cheap identity read, falling
+// back to the container's slot name (PS3 filenames, empty slots, ...).
+function slotLabel(s, i) {
+  let who = null;
+  try { who = s.character?.readIdentity?.(); } catch { who = null; }
+  const base = who?.name
+    ? `${i + 1}. ${who.name} Lv${who.level}`
+    : `${i + 1}. ${s.name || 'Slot'}`;
+  return `${base}${s.indexFile ? ' (index — not a character)' : (s.backup ? ' (backup)' : (s.empty ? ' (empty)' : ''))}`;
+}
+
 function populateSlots() {
   const sel = $('slotSelect');
   sel.innerHTML = '';
   state.container.slots.forEach((s, i) => {
     const opt = document.createElement('option');
     opt.value = String(i);
-    opt.textContent = `${i + 1}. ${s.name || 'Slot'}${s.indexFile ? ' (index — not a character)' : (s.backup ? ' (backup)' : (s.empty ? ' (empty)' : ''))}`;
+    opt.textContent = slotLabel(s, i);
     opt.disabled = !!s.indexFile;
     sel.appendChild(opt);
   });
@@ -213,6 +225,7 @@ function refresh() {
   renderEquipment();
   renderInventory();
   renderPlatform();
+  populateSlots(); // keep slot-picker names/levels current after edits
   status(`Slot ${state.slotIndex + 1}: ${state.model.name || '(unnamed)'} — Lv ${state.model.stats.level}, ${state.model.stats.souls} souls${state.model.valid ? '' : ' [UNVALIDATED — editing disabled]'}`);
 }
 
@@ -406,12 +419,15 @@ function renderEquipment() {
   const spells = inv.filter((i) => (i.section || '').toLowerCase() === 'magic');
   $('attuneFields').innerHTML = state.model.equipment.attunement.map((s, i) => {
     const opts = ['<option value="4294967295">— empty —</option>'];
+    let selIcon = '';
     for (const it of spells) {
       const low = parseInt(it.id.slice(8), 16);
-      if (low === s.id) opts.push(`<option value="${low}" selected>${escapeHtml(it.name)}</option>`);
-      else opts.push(`<option value="${low}">${escapeHtml(it.name)}</option>`);
+      const type = parseInt(String(it.id).slice(0, 8), 16) >>> 0;
+      const isSel = low === s.id;
+      if (isSel) selIcon = iconSpan(type, low);
+      opts.push(`<option value="${low}" data-type="${type}" data-low="${low}"${isSel ? ' selected' : ''}>${escapeHtml(it.name)}</option>`);
     }
-    return `<div class="field"><label for="att_id_${i}">Spell ${i + 1}</label><select id="att_id_${i}">${opts.join('')}</select>` +
+    return `<div class="field"><label for="att_id_${i}">Spell ${i + 1}</label><div class="equipRow"><span class="equipIcon">${selIcon}</span><select id="att_id_${i}">${opts.join('')}</select></div>` +
       `<input id="att_count_${i}" type="number" min="0" value="${s.count || 0}" aria-label="Attuned count for spell ${i + 1}"></div>`;
   }).join('');
 }
@@ -756,7 +772,7 @@ async function copyOrSwap(mode) {
     slots.forEach((s, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      o.textContent = `${i + 1}. ${s.name}${s.indexFile ? ' (index — not a character)' : (s.backup ? ' (backup)' : (s.empty ? ' (empty)' : ''))}`;
+      o.textContent = slotLabel(s, i);
       o.disabled = !!s.indexFile;
       sel.appendChild(o);
     });
@@ -1069,15 +1085,17 @@ function wire() {
   };
 
   $('slotSelect').onchange = (e) => { state.slotIndex = Number(e.target.value); refresh(); };
-  // Keep the icon beside each equipment dropdown in sync with its selection.
-  $('equipFields').addEventListener('change', (e) => {
+  // Keep the icon beside each equipment/attunement dropdown in sync.
+  const syncSelectIcon = (e) => {
     const sel = e.target;
     if (sel.tagName !== 'SELECT') return;
     const opt = sel.selectedOptions?.[0];
     const iconEl = sel.closest('.equipRow')?.querySelector('.equipIcon');
     if (!iconEl || !opt) return;
     iconEl.innerHTML = opt.dataset.type != null ? iconSpan(Number(opt.dataset.type), Number(opt.dataset.low)) : '';
-  });
+  };
+  $('equipFields').addEventListener('change', syncSelectIcon);
+  $('attuneFields').addEventListener('change', syncSelectIcon);
   $('saveBtn').onclick = save;
   $('saveAsBtn').onclick = saveAs;
   $('addItemBtn').onclick = openAddDialog;
